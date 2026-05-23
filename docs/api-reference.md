@@ -1,0 +1,578 @@
+# API Reference
+
+## CLI -- `main.py`
+
+Entry point for all user-facing operations. Built with `click`.
+
+```bash
+python main.py [OPTIONS] COMMAND [ARGS]
+```
+
+### Global Options
+
+| Flag | Description |
+|------|-------------|
+| `--version` | Show version (0.1.0) |
+| `--help` | Show help message |
+
+### Commands
+
+#### `register`
+
+Register a new wiki.
+
+```bash
+python main.py register <wiki_id> <name> <base_url>
+```
+
+| Argument | Description |
+|----------|-------------|
+| `wiki_id` | Unique slug (lowercase alphanumeric + hyphens, 1-50 chars) |
+| `name` | Human-readable display name |
+| `base_url` | MediaWiki root URL (must start with `http://` or `https://`) |
+
+#### `list`
+
+Show all registered wikis.
+
+```bash
+python main.py list
+```
+
+#### `index`
+
+Ingest and index a registered wiki.
+
+```bash
+python main.py index <wiki_id> [--with-summaries]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `wiki_id` | Slug of the wiki to index |
+| `--with-summaries` | Generate page-level summaries using LLM (default: false). |
+
+When `--with-summaries` is enabled:
+1. Ingestor calls `WikiSummarizer` to generate summaries for up to 100 pages
+2. Summaries are stored in a dedicated `{wiki_id}_summaries` ChromaDB collection
+3. Enables two-stage retrieval: page summaries first, then detailed chunks
+
+Note: Summary generation requires an LLM (Ollama or Claude) and adds significant processing time. Use selectively for wikis where page-level overviews are valuable. |
+
+#### `query`
+
+Query a registered wiki with a natural language question.
+
+```bash
+python main.py query <wiki_id> "<question>" [--top-k N] [--provider PROVIDER]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `wiki_id` | Slug of the wiki to query |
+| `question` | Natural language question (quote if it contains spaces) |
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--top-k` | `5` | Number of chunks to retrieve |
+| `--provider` | From config | LLM provider: `ollama` or `claude` |
+
+#### `remove`
+
+Remove a wiki and its vector collection(s).
+
+```bash
+python main.py remove <wiki_id>
+```
+
+| Argument | Description |
+|----------|-------------|
+| `wiki_id` | Slug of the wiki to remove |
+
+Removes the wiki from the registry and deletes its ChromaDB collection(s), summary collection (`{wiki_id}_summaries`), and BM25 index (if in hybrid mode).
+
+---
+
+## `src/registry/registry.py`
+
+### `WikiRegistry`
+
+**Constructor**: `WikiRegistry(registry_path: Path = Path("data/registry.yaml"))`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `register` | `(wiki_id: str, name: str, base_url: str)` | `dict` | Register a new wiki. Validates ID format and URL. Persists to `data/registry.yaml`. |
+| `get_wiki` | `(wiki_id: str)` | `dict \| None` | Look up a single wiki by slug. |
+| `list_wikis` | `()` | `list[dict]` | Return all registered wiki entries. |
+| `update_status` | `(wiki_id: str, status: str, last_indexed: datetime \| None)` | `dict` | Update status (`registered`, `indexed`, `error`). Auto-sets `last_indexed` to current UTC time when status is `indexed`. |
+| `remove_wiki` | `(wiki_id: str)` | `dict` | Remove a wiki from the registry and persist. |
+
+### Registry Entry Schema
+
+```yaml
+id: "runescape"
+name: "RuneScape Wiki"
+base_url: "https://runescape.wiki"
+status: "indexed"           # registered | indexed | error
+last_indexed: "2026-04-06T12:00:00+00:00"
+```
+
+---
+
+## `src/ingestion/mediawiki_client.py`
+
+### `MediaWikiClient`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `fetch_all_page_titles` | `(namespace: int = 0, min_length: int = 50)` | `Generator[str]` | Yield all page titles, paginating automatically via `continue` tokens. |
+| `fetch_page_content` | `(title: str)` | `dict \| None` | Fetch wikitext and metadata for a single page. Returns `None` on missing/error pages. |
+| `fetch_pages_batch` | `(titles: list[str])` | `list[dict]` | Fetch content for multiple pages in a single API call (up to 50 titles). |
+
+---
+
+## `src/ingestion/preprocessor.py`
+
+| Function | Signature | Returns | Description |
+|----------|-----------|---------|-------------|
+| `preprocess_wikitext` | `(wikitext: str)` | `str` | Clean raw wikitext into plain text. Removes templates, HTML, categories, resolves links. |
+
+---
+
+## `src/ingestion/ingestor.py`
+
+### `Ingestor`
+
+**Constructor**: `Ingestor(registry, rate_limiter=None, cache=None, chunk_size_tokens=None, chunk_overlap_tokens=None)`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `ingest` | `(wiki_id: str, generate_summaries: bool = False)` | `dict` | Full ingestion pipeline. Returns `{wiki_id, pages_fetched, chunks, summaries?}`. When `generate_summaries=True`, generates LLM summaries for up to 100 pages. |
+
+During ingestion, `extract_backlinks()` is called on raw wikitext before preprocessing. Extracted backlinks are stored in each chunk's `metadata.backlinks` field.
+
+---
+
+## `src/indexing/vector_store.py`
+
+### `VectorStore`
+
+**Constructor**: `VectorStore(persist_directory=None, embedding_function=None)`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `upsert_chunks` | `(wiki_id: str, chunks: list[dict])` | `int` | Insert or update chunks in the wiki's ChromaDB collection. Returns count of upserted chunks. Skips empty chunks. |
+| `query` | `(wiki_id: str, query_text: str, top_k: int = 5)` | `list[dict]` | Search the wiki's collection. Each result has `text`, `metadata`, `distance`. |
+| `delete_collection` | `(wiki_id: str)` | `bool` | Delete the wiki's collection. Returns `False` if it did not exist. |
+| `get_collection` | `(wiki_id: str)` | `dict \| None` | Get collection metadata (`name`, `count`). Returns `None` if not found. |
+
+---
+
+## `src/indexing/ollama_embedder.py`
+
+### `OllamaEmbedder`
+
+**Constructor**: `OllamaEmbedder(model="nomic-embed-text", base_url="http://localhost:11434", timeout=60, max_input_chars=5000)`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `embed` | `(text: str, prefix: str = "")` | `list[float]` | Embed a single text string via Ollama. Truncates at `max_input_chars`. Retries on context overflow. |
+| `embed_batch` | `(texts: list[str], prefix: str = "")` | `list[list[float]]` | Embed a batch of strings sequentially via `/api/embeddings`. |
+| `dimension` | property | `int \| None` | Embedding vector dimension (queried dynamically). |
+
+### `OllamaEmbeddingFunction`
+
+**Constructor**: `OllamaEmbeddingFunction(model, base_url, timeout, batch_size=8, document_prefix="", query_prefix="", max_input_chars=5000)`
+
+ChromaDB-compatible adapter. Implements three interfaces required by ChromaDB:
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `__call__` | `(input: list[str])` | Embed documents (used during indexing with `document_prefix`). |
+| `embed_documents` | `(documents=None, input=None)` | ChromaDB document embedding interface. |
+| `embed_query` | `(text="", input="")` | ChromaDB query embedding interface (uses `query_prefix`). |
+
+---
+
+## `src/retrieval/retriever.py`
+
+### `Retriever`
+
+**Constructor**: `Retriever(vector_store, default_top_k=5, max_distance=None)`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `transform` | `(query: str, methods: list[str] \| None = None, expansion_count: int = 3)` | `dict` | Apply multiple transformations. Returns dict with `original_query`, `expanded_queries`, and `hypothetical_document` fields. |
+
+### Query Transformation Methods
+
+| Method | Description | When to Use |
+|---------|-------------|--------------|
+| `expand` | Generate 2-3 paraphrases of the query via LLM | Queries with unclear phrasing, multiple valid interpretations |
+| `hyde` | Hypothetical Document Embeddings - generate a hypothetical passage that would answer the query, then embed that passage instead of the query | Complex semantic queries where embedding alone may miss relevance |
+
+---
+
+## `src/knowledge/__init__.py`
+
+Package initialization for knowledge extraction utilities.
+
+Exports:
+- `extract_backlinks`: Extract wikilinks from wikitext
+- `WikiSummarizer`: Generate page-level summaries using LLM
+- `SummaryStore`: Store and retrieve page summaries
+
+---
+
+## `src/knowledge/backlink_extractor.py`
+
+Functions for extracting MediaWiki wikilinks.
+
+| Function | Signature | Returns | Description |
+|----------|-----------|---------|-------------|
+| `extract_backlinks` | `(wikitext: str, source_page: str) -> list[str]` | Extract all wikilinks from wikitext, filtering out special namespaces and deduplicating. |
+| `extract_link_target` | `(link_markup: str) -> str` | Extract the target page from wikilink markup ([[Target]] or [[Target|Display]]). |
+| `is_valid_link` | `(link: str) -> bool` | Check if a link is a valid internal wikilink (filters out Category:, File:, Template:, etc.). |
+
+---
+
+## `src/knowledge/summarizer.py`
+
+### `WikiSummarizer`
+
+Generates dense, factual summaries of wiki pages using LLM.
+
+**Constructor**: `WikiSummarizer(llm)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `llm` | `BaseLLM` | Required | LLM provider for generating summaries. |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `summarize_page` | `(page_title: str, page_text: str, max_sentences: int = 5) -> str` | Generate a concise summary (3-5 sentences) of a single page. |
+| `summarize_batch` | `(pages: list[dict], max_sentences: int = 5) -> list[dict]` | Generate summaries for multiple pages. Returns list with `title` and `summary` keys. |
+
+**Summary Characteristics**:
+- Dense, factual overviews suitable for page-level retrieval
+- Low temperature (0.2) for consistency
+- 3-5 sentences per summary
+- Excludes lists, details, and minor information
+
+---
+
+## `src/knowledge/summary_store.py`
+
+### `SummaryStore`
+
+Stores and retrieves page-level summaries using ChromaDB.
+
+**Constructor**: `SummaryStore(vector_store)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `vector_store` | `VectorStore` | Required | The vector store instance for storage. |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `upsert_summaries` | `(wiki_id: str, summaries: list[dict]) -> int` | Store page summaries in a dedicated collection `{wiki_id}_summaries`. Each summary contains `title` and `summary`. |
+| `search_summaries` | `(wiki_id: str, query: str, top_k: int = 5) -> list[dict]` | Search page summaries for a query. Returns results with `text`, `metadata`, and `distance`. |
+| `delete_collection` | `(wiki_id: str) -> bool` | Delete the summary collection for a wiki. Returns `True` if collection existed and was deleted. |
+
+**Two-Stage Retrieval**:
+1. Search page summaries for broad topic matching
+2. Retrieve detailed chunks from top-matching pages
+
+This enables page-level overview before diving into chunk-level details.
+
+---
+
+## `src/knowledge/knowledge_graph.py`
+
+### `KnowledgeGraph`
+
+SQLite-backed knowledge graph for wiki page relationships. Stores backlinks between pages, page metadata, and supports graph traversal for multi-hop related page discovery.
+
+**Constructor**: `KnowledgeGraph(db_path=None)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `db_path` | `Path` or `str` | `"data/knowledge_graph.db"` | Path to the SQLite database file. Parent directory is created automatically. |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `upsert_backlinks` | `(wiki_id, source_page, backlinks, page_url=None, page_id=None, chunk_count=0)` | `int` | Insert or update backlinks for a page. Full replacement of existing backlinks. Auto-creates target page metadata. Returns count of upserted backlinks. |
+| `get_backlink_count` | `(wiki_id, page_title)` | `int` | Count how many pages link to a given page. |
+| `get_outlink_count` | `(wiki_id, page_title)` | `int` | Count how many pages a given page links to. |
+| `get_backlinks` | `(wiki_id, page_title, limit=50)` | `list[str]` | Get all pages that link to a given page. |
+| `get_outlinks` | `(wiki_id, page_title, limit=50)` | `list[str]` | Get all pages that a given page links to. |
+| `get_related_pages` | `(wiki_id, page_title, depth=1, max_results=50)` | `list[dict]` | Discover related pages via shared backlinks. BFS traversal. Returns dicts with `page_title`, `backlink_count`, `shared_targets`, `depth`. |
+| `get_page_metadata` | `(wiki_id, page_title)` | `dict or None` | Retrieve metadata for a single page. |
+| `get_wiki_page_count` | `(wiki_id)` | `int` | Count pages stored for a wiki. |
+| `delete_wiki` | `(wiki_id)` | `int` | Delete all data for a wiki. Returns count of deleted pages. |
+| `close` | `()` | `None` | Close the database connection. |
+
+### Database Schema
+
+Three tables: `page_metadata` (composite PK: `wiki_id, page_title`), `backlinks` (composite PK: `wiki_id, source_page, target_page` with FK to `page_metadata`), and `concept_mentions` (composite PK: `wiki_id, page_title, concept` with FK to `page_metadata`). Uses WAL journal mode and foreign key enforcement with CASCADE deletes.
+
+---
+
+## `src/retrieval/bm25_index.py`
+
+### `BM25Index`
+
+Per-wiki sparse keyword retrieval index. Uses the `rank-bm25` library for BM25 scoring.
+
+**Constructor**: `BM25Index(data_dir=None)`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `build` | `(wiki_id: str, chunks: list[dict])` | `None` | Build and persist a BM25 index. Chunks must have `text` and `metadata` (with `page_title` and `chunk_index`). Persists to `data/bm25/{wiki_id}_bm25.json`. |
+| `load` | `(wiki_id: str)` | `bool` | Load a persisted index from disk. Returns `True` if successful, `False` if no index exists. |
+| `search` | `(wiki_id: str, query: str, top_k: int = 5)` | `list[dict]` | Search for chunks matching the query. Returns ranked results with `text`, `metadata`, `score` (BM25 score). Auto-loads index if not already in memory. |
+| `delete` | `(wiki_id: str)` | `bool` | Delete index from memory and disk. Returns `True` if index existed. |
+
+---
+
+## `src/retrieval/rrf_merger.py`
+
+### `reciprocal_rank_fusion`
+
+Stateless function that merges multiple ranked result lists using RRF.
+
+**Signature**: `reciprocal_rank_fusion(result_lists: list[list[dict]], k: int = 60, weights: list[float] | None = None) -> list[dict]`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `result_lists` | `list[list[dict]]` | Required | List of ranked result lists (one per retrieval system) |
+| `k` | `int` | `60` | RRF smoothing constant. Higher values flatten rank differences |
+| `weights` | `list[float] | None` | `None` | Per-list weights. Defaults to `1.0` for each list |
+
+**Returns**: Merged result list sorted by `rrf_score` (descending). Duplicates (by `page_title::chunk_index`) are merged by summing RRF scores.
+
+---
+
+## `src/retrieval/hybrid_retriever.py`
+
+### `HybridRetriever`
+
+Combines vector and BM25 retrieval via RRF. Provides the same interface as `Retriever`.
+
+**Constructor**: `HybridRetriever(vector_store, bm25_index, default_top_k=5, fetch_multiplier=3, rrf_k=60, vector_weight=1.0, bm25_weight=1.0)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `vector_store` | `VectorStore` | Required | Vector store for semantic retrieval |
+| `bm25_index` | `BM25Index` | Required | BM25 index for keyword retrieval |
+| `default_top_k` | `int` | `5` | Number of final results after fusion |
+| `fetch_multiplier` | `int` | `3` | Fetch `top_k * multiplier` from each source before RRF |
+| `rrf_k` | `int` | `60` | RRF smoothing constant |
+| `vector_weight` | `float` | `1.0` | Weight for vector retrieval results |
+| `bm25_weight` | `float` | `1.0` | Weight for BM25 retrieval results |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `retrieve` | `(wiki_id: str, query: str, top_k: int \| None = None)` | `list[dict]` | Hybrid search via vector + BM25 + RRF. Returns results with `rrf_score` (descending). |
+
+---
+
+## `src/retrieval/query_transformer.py`
+
+### `QueryTransformer`
+
+Transforms queries using LLM-powered expansion and HyDE to improve retrieval quality.
+
+**Constructor**: `QueryTransformer(llm)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `llm` | `BaseLLM` | Required | LLM provider for generating transformations |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `expand` | `(query: str, count: int = 3)` | `list[str]` | Generate paraphrased queries via LLM. Returns original + paraphrases. |
+| `hypothetical_document` | `(query: str)` | `str` | Generate hypothetical document for query (HyDE). Returns passage text. |
+| `transform` | `(query: str, methods: list[str] \| None = None, expansion_count: int = 3)` | `dict` | Apply multiple transformations. Returns dict with `original_query`, `expanded_queries`, and `hypothetical_document` fields. |
+
+### Query Transformation Methods
+
+| Method | Description | When to Use |
+|---------|-------------|--------------|
+| `expand` | Generate 2-3 paraphrases of the query via LLM | Queries with unclear phrasing, multiple valid interpretations |
+| `hyde` | Hypothetical Document Embeddings - generate a hypothetical passage that would answer the query, then embed that passage | Complex semantic queries where embedding alone may miss relevance |
+
+---
+
+## `src/retrieval/reranker.py`
+
+### `LLMReranker`
+
+Reranks retrieved chunks using LLM relevance scoring for improved precision.
+
+**Constructor**: `LLMReranker(llm)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `llm` | `BaseLLM` | Required | LLM provider for relevance scoring |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `rerank` | `(query: str, candidates: list[dict], top_k: int = 5)` | `list[dict]` | Rerank candidates by LLM relevance scoring. Returns list with `rerank_score` field, sorted by score descending. |
+
+### Reranking Process
+
+1. Asks LLM to score each candidate's relevance to the query on a scale of 0-10
+2. Parses LLM response (supports JSON array, comma-separated, and plain number formats)
+3. Re-sorts candidates by score and returns top-k
+4. Adds `rerank_score` field to each candidate
+
+---
+
+## `src/pipeline/rag_pipeline.py`
+
+### `RAGPipeline`
+
+**Constructor**: `RAGPipeline(llm, vector_store, default_top_k=5, max_distance=None, max_context_tokens=4000, retrieval_mode="vector")`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `llm` | `BaseLLM` | Required | LLM provider instance |
+| `vector_store` | `VectorStore` | Required | Vector store for retrieval |
+| `default_top_k` | `int` | `5` | Number of chunks to retrieve |
+| `max_distance` | `float | None` | `None` | Maximum distance threshold for filtering |
+| `max_context_tokens` | `int` | `4000` | Token budget for formatted context |
+| `retrieval_mode` | `str` | `"vector"` | Retrieval mode: `"vector"` or `"hybrid"` |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `query` | `(wiki_id: str, question: str, top_k: int \| None = None, max_tokens: int = 1024, temperature: float = 0.3)` | `dict` | End-to-end RAG query. Returns `{answer, sources, usage}`. |
+
+Parameters `retrieval_mode`, `top_k`, `max_distance`, and `max_context_tokens` are loaded from `config/model_config.yaml` under the `retrieval` section if not provided explicitly.
+
+### Query Result Schema
+
+```python
+{
+    "answer": "The max combat level in RuneScape is 138...",
+    "sources": [
+        {
+            "page_title": "Combat level",
+            "page_url": "https://runescape.wiki/wiki/Combat_level",
+            "distance": 0.42,
+            "chunk_preview": "The combat level is calculated from..."
+        }
+    ],
+    "usage": {
+        "input_tokens": 1024,
+        "output_tokens": 87
+    }
+}
+```
+
+---
+
+## `src/llm/base.py`
+
+### `BaseLLM` (Abstract)
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `generate` | `(prompt, system_prompt=None, max_tokens=1024, temperature=0.3)` | `str` | Generate a text completion. |
+| `generate_with_sources` | `(prompt, system_prompt=None, max_tokens=1024, temperature=0.3)` | `dict` | Generate with usage metadata. Returns `{response, usage}`. |
+
+### `LLMError`
+
+Raised on API failures. Attributes: `provider` (str), `status_code` (int or None).
+
+---
+
+## `src/llm/ollama_client.py`
+
+### `OllamaClient(BaseLLM)`
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `model` | str | `"mistral"` | Ollama model tag |
+| `base_url` | str | `"http://localhost:11434"` | Ollama server URL |
+| `timeout` | int | `120` | Request timeout in seconds |
+| `num_ctx` | int | `8192` | Context window size for the model |
+| `repeat_penalty` | float | `1.15` | Penalty for repeating tokens |
+
+Validates that Ollama is running and the model is available at init time.
+
+---
+
+## `src/llm/claude_client.py`
+
+### `ClaudeClient(BaseLLM)`
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `model` | str | `"claude-sonnet-4-20250514"` | Claude model ID |
+| `max_tokens` | int | `1024` | Default max response tokens |
+| `temperature` | float | `0.3` | Default sampling temperature |
+| `api_key` | str or None | From `ANTHROPIC_API_KEY` env var | Anthropic API key |
+
+---
+
+## `src/handlers/error_handler.py`
+
+### `ErrorCategory` (Enum)
+
+`NETWORK`, `API`, `VALIDATION`, `FILESYSTEM`, `LLM`, `UNKNOWN`
+
+### `WikiRagError`
+
+Base exception. Attributes: `category` (ErrorCategory), `context` (dict).
+
+### Decorators
+
+| Decorator | Description |
+|-----------|-------------|
+| `@handle_error(message, category, reraise)` | Catches exceptions, logs them, optionally re-raises as `WikiRagError`. |
+| `@retry_with_backoff(max_retries, backoff_factor, retryable_exceptions)` | Retries with exponential backoff (`delay = factor * 2^attempt`). |
+
+---
+
+## `src/utils/rate_limiter.py`
+
+### `RateLimiter`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `wait` | `(host: str)` | `float` | Block until a request to `host` is permitted. Returns seconds waited. |
+| `reset` | `(host: str = None)` | `None` | Reset token bucket for a host, or all hosts if `None`. |
+
+---
+
+## `src/utils/token_counter.py`
+
+| Function | Signature | Returns | Description |
+|----------|-----------|---------|-------------|
+| `count_tokens` | `(text: str)` | `int` | Count tokens using tiktoken (cl100k_base encoding). |
+| `count_tokens_batch` | `(texts: list[str])` | `list[int]` | Count tokens for multiple strings. |
+
+---
+
+## `src/utils/cache.py`
+
+### `DiskCache`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `get` | `(url: str, params: dict = None)` | `Any \| None` | Retrieve cached response. Returns `None` on miss or expiry. |
+| `set` | `(url: str, data: Any, params: dict = None)` | `None` | Store a response in cache. |
+| `clear` | `()` | `int` | Delete all cached entries. Returns count deleted. |
+| `size` | `()` | `int` | Number of cached entries. |
+
+Default TTL: 24 hours. Default path: `data/cache/`.
+
+---
+
+## `src/utils/logger.py`
+
+| Function | Signature | Returns | Description |
+|----------|-----------|---------|-------------|
+| `setup_logging` | `(config_path: Path = None)` | `None` | Configure logging from YAML. Falls back to basic console config. |
+| `get_logger` | `(name: str)` | `logging.Logger` | Get a named logger instance. |

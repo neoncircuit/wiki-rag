@@ -1,0 +1,18 @@
+# Wiki definitions for the demo notebook.
+#
+# Each entry requires:
+#   id:      slug used throughout the system (lowercase, hyphens ok)
+#   name:    human-readable display name
+#   url:     MediaWiki root URL (Fandom or independent)
+#
+# Add or remove entries as needed. The notebook will register any
+# wiki listed here that is not already in the registry.
+
+wikis:
+  - id: squid-game
+    name: squid game wiki
+    url: https://squid-game.fandom.com
+
+  # - id: alice-in-borderland
+  #   name: Alice in Borderland Wiki
+  #   url: https://alice-in-borderland.fandom.com
