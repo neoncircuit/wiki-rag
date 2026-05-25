@@ -4,8 +4,6 @@ Provides a simple interface for counting tokens in text using
 cl100k_base encoding (used by GPT-4 / text-embedding models).
 """
 
-from typing import List
-
 import tiktoken
 
 from src.utils.logger import get_logger
@@ -41,7 +39,7 @@ def count_tokens(text: str) -> int:
     return len(_get_encoding().encode(text))
 
 
-def count_tokens_batch(texts: List[str]) -> List[int]:
+def count_tokens_batch(texts: list[str]) -> list[int]:
     """Count tokens for a batch of strings.
 
     Args:

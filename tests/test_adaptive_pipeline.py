@@ -1,7 +1,6 @@
 """Tests for the adaptive RAG pipeline and query classifier."""
 
-from typing import Any, Dict, Optional
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -35,7 +34,9 @@ class TestQueryClassifier:
         mock_llm = MagicMock()
         mock_llm.generate.return_value = "COMPLEX"
         classifier = QueryClassifier(mock_llm)
-        result = classifier.classify("How does the prize money relate to player debt and what happens to the losers' families?")
+        result = classifier.classify(
+            "How does the prize money relate to player debt and what happens to the losers' families?"
+        )
         assert result == QueryComplexity.COMPLEX
 
     def test_fallback_to_medium_on_llm_failure(self):

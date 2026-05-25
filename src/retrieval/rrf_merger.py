@@ -10,7 +10,7 @@ the position of document ``d`` in each individual ranking.  Results
 are deduplicated by a synthetic key derived from chunk metadata.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.utils.logger import get_logger
 
@@ -19,7 +19,7 @@ logger = get_logger(__name__)
 _DEFAULT_K = 60
 
 
-def _make_doc_id(result: Dict[str, Any]) -> str:
+def _make_doc_id(result: dict[str, Any]) -> str:
     """Build a deduplication key from a result dict.
 
     Uses ``page_title`` and ``chunk_index`` from metadata to
@@ -38,10 +38,10 @@ def _make_doc_id(result: Dict[str, Any]) -> str:
 
 
 def reciprocal_rank_fusion(
-    result_lists: List[List[Dict[str, Any]]],
+    result_lists: list[list[dict[str, Any]]],
     k: int = _DEFAULT_K,
-    weights: Optional[List[float]] = None,
-) -> List[Dict[str, Any]]:
+    weights: list[float] | None = None,
+) -> list[dict[str, Any]]:
     """Merge multiple ranked result lists using Reciprocal Rank Fusion.
 
     Each inner list should contain result dicts with ``text``,
@@ -71,12 +71,13 @@ def reciprocal_rank_fusion(
     elif len(weights) != len(result_lists):
         logger.warning(
             "Weight count (%d) != result list count (%d), using equal weights",
-            len(weights), len(result_lists),
+            len(weights),
+            len(result_lists),
         )
         weights = [1.0] * len(result_lists)
 
-    rrf_scores: Dict[str, float] = {}
-    doc_data: Dict[str, Dict[str, Any]] = {}
+    rrf_scores: dict[str, float] = {}
+    doc_data: dict[str, dict[str, Any]] = {}
 
     for list_idx, results in enumerate(result_lists):
         weight = weights[list_idx]
@@ -97,6 +98,7 @@ def reciprocal_rank_fusion(
 
     logger.info(
         "RRF merged %d lists into %d unique results",
-        len(result_lists), len(merged),
+        len(result_lists),
+        len(merged),
     )
     return merged

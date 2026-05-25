@@ -2,8 +2,9 @@
 
 import functools
 import time
+from collections.abc import Callable
 from enum import Enum
-from typing import Any, Callable, Dict, Optional, Type, TypeVar
+from typing import Any, TypeVar
 
 from src.utils.logger import get_logger
 
@@ -35,7 +36,7 @@ class WikiRagError(Exception):
         self,
         message: str,
         category: ErrorCategory = ErrorCategory.UNKNOWN,
-        context: Optional[Dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> None:
         self.category = category
         self.context = context or {}
@@ -66,8 +67,8 @@ def classify_exception(exc: Exception) -> ErrorCategory:
 
 
 def handle_error(
-    message: Optional[str] = None,
-    category: Optional[ErrorCategory] = None,
+    message: str | None = None,
+    category: ErrorCategory | None = None,
     reraise: bool = True,
 ) -> Callable[[F], F]:
     """Decorator that catches exceptions, logs them, and optionally re-raises.
@@ -115,7 +116,7 @@ def handle_error(
 def retry_with_backoff(
     max_retries: int = 3,
     backoff_factor: float = 1.0,
-    retryable_exceptions: Optional[Type[Exception] | tuple[Type[Exception], ...]] = None,
+    retryable_exceptions: type[Exception] | tuple[type[Exception], ...] | None = None,
 ) -> Callable[[F], F]:
     """Decorator that retries a function with exponential backoff.
 
@@ -135,7 +136,7 @@ def retry_with_backoff(
     def decorator(func: F) -> F:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            last_exc: Optional[Exception] = None
+            last_exc: Exception | None = None
             for attempt in range(max_retries + 1):
                 try:
                     return func(*args, **kwargs)
@@ -143,7 +144,7 @@ def retry_with_backoff(
                     last_exc = exc
                     if attempt == max_retries:
                         break
-                    delay = backoff_factor * (2 ** attempt)
+                    delay = backoff_factor * (2**attempt)
                     logger.warning(
                         "Retry %d/%d for %s after %.1fs: %s",
                         attempt + 1,

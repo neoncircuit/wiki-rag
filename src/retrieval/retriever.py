@@ -5,7 +5,7 @@ collection for the most relevant chunks.  Optionally filters out
 low-relevance results by distance threshold.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.indexing.vector_store import VectorStore
 from src.utils.logger import get_logger
@@ -31,7 +31,7 @@ class Retriever:
         self,
         vector_store: VectorStore,
         default_top_k: int = _DEFAULT_TOP_K,
-        max_distance: Optional[float] = _DEFAULT_MAX_DISTANCE,
+        max_distance: float | None = _DEFAULT_MAX_DISTANCE,
     ) -> None:
         self._vector_store = vector_store
         self._default_top_k = default_top_k
@@ -41,8 +41,8 @@ class Retriever:
         self,
         wiki_id: str,
         query: str,
-        top_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """Search a wiki's collection for chunks relevant to *query*.
 
         Args:
@@ -72,7 +72,9 @@ class Retriever:
             if len(results) < before:
                 logger.debug(
                     "Filtered %d/%d results exceeding distance threshold %.2f",
-                    before - len(results), before, self._max_distance,
+                    before - len(results),
+                    before,
+                    self._max_distance,
                 )
 
         logger.info("Retrieved %d results for wiki '%s'", len(results), wiki_id)

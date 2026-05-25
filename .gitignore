@@ -9,6 +9,7 @@ build/
 
 .env
 .env.local
+.envrc
 CLAUDE.local.md
 
 data/cache/
@@ -19,11 +20,38 @@ data/registry.yaml
 data/bm25/
 data/feedback/
 data/knowledge_graph.db
+data/eval/results/
+data/**/*.jsonl
+mlruns/
+
+# Personal task tracking
+tasks/
 
 .pytest_cache/
+.ruff_cache/
 
+# Stray pip artifacts
+=*
+
+# Models
 *.gguf
 *.bin
 *.pt
 *.pth
+
+# Jupyter
 .ipynb_checkpoints/
+
+# Claude
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

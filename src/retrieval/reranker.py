@@ -4,7 +4,7 @@ Uses an LLM to score retrieved candidates by their relevance
 to the query, enabling more accurate final ranking.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.llm.base import BaseLLM
 from src.utils.logger import get_logger
@@ -37,9 +37,9 @@ class LLMReranker:
     def rerank(
         self,
         query: str,
-        candidates: List[Dict[str, Any]],
+        candidates: list[dict[str, Any]],
         top_k: int = _DEFAULT_TOP_K,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Rerank candidates by LLM relevance scoring.
 
         Args:
@@ -64,18 +64,17 @@ class LLMReranker:
             "Score each passage's relevance to the query on a scale of 0 to 10, "
             "where 0 means completely irrelevant and 10 means highly relevant and directly answers the query. "
             "Consider factual accuracy, completeness, and directness. "
-            "Return your response as a JSON array of numbers, one score per passage in order."
+            "OUTPUT ONLY a JSON array of numbers. No other text."
         )
 
         candidates_text = "\n\n".join(
-            f"[Passage {i + 1}]\n{candidate['text']}"
-            for i, candidate in enumerate(candidates)
+            f"[Passage {i + 1}]\n{candidate['text']}" for i, candidate in enumerate(candidates)
         )
 
         user_prompt = (
             f"Query: {query}\n\n"
-            f"Score the relevance of these passages:\n\n{candidates_text}\n\n"
-            "Return as JSON array: [score1, score2, score3, ...]"
+            f"Score the relevance of these {len(candidates)} passages:\n\n{candidates_text}\n\n"
+            f"Output ONLY a JSON array of {len(candidates)} scores like [7, 5, 8, 9, 6]. No other text."
         )
 
         try:
@@ -108,11 +107,12 @@ class LLMReranker:
 
         return reranked[:top_k]
 
-    def _parse_scores(self, response: str) -> List[float]:
+    def _parse_scores(self, response: str) -> list[float]:
         """Parse JSON array of scores from LLM response.
 
         Handles various formats:
         - JSON array: [7, 5, 8, 9, 6]
+        - Embedded JSON: "Here are the scores: [7, 5, 8, 9, 6]"
         - Text with numbers: "7, 5, 8, 9, 6"
 
         Args:
@@ -126,6 +126,7 @@ class LLMReranker:
 
         response = response.strip()
 
+        # Try direct JSON parse.
         try:
             scores = json.loads(response)
             if isinstance(scores, list):
@@ -133,5 +134,20 @@ class LLMReranker:
         except json.JSONDecodeError:
             pass
 
-        numbers = re.findall(r"\d+(?:\.\d+)?", response)
-        return [float(n) for n in numbers]
+        # Try to find a JSON array embedded in the response.
+        bracket_match = re.search(r"\[[\d\s,.\-]+\]", response)
+        if bracket_match:
+            try:
+                scores = json.loads(bracket_match.group())
+                if isinstance(scores, list):
+                    return [float(s) for s in scores]
+            except (json.JSONDecodeError, ValueError):
+                pass
+
+        # Fallback: extract all numbers, keep only those in valid score range (0-10).
+        numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", response)]
+        valid_scores = [n for n in numbers if 0 <= n <= 10]
+        if valid_scores:
+            return valid_scores
+
+        return numbers

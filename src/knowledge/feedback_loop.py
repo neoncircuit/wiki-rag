@@ -6,9 +6,9 @@ and extracts key concepts from answers to enrich the knowledge graph.
 
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.utils.logger import get_logger
 
@@ -48,24 +48,23 @@ class FeedbackLoop:
 
     def __init__(
         self,
-        llm: Optional[Any] = None,
-        knowledge_graph: Optional[Any] = None,
-        feedback_file: Optional[Path] = None,
+        llm: Any | None = None,
+        knowledge_graph: Any | None = None,
+        feedback_file: Path | None = None,
     ) -> None:
         self._llm = llm
         self._knowledge_graph = knowledge_graph
         self._feedback_file = Path(feedback_file) if feedback_file else _DEFAULT_FEEDBACK_FILE
         self._feedback_file.parent.mkdir(parents=True, exist_ok=True)
-        logger.info("FeedbackLoop initialised (file=%s, concept_extraction=%s)",
-                     self._feedback_file, llm is not None)
+        logger.info("FeedbackLoop initialised (file=%s, concept_extraction=%s)", self._feedback_file, llm is not None)
 
     def record_interaction(
         self,
         query: str,
         wiki_id: str,
         answer: str,
-        sources: Optional[List[Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
+        sources: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """Record a query-answer interaction and extract concepts.
 
         Appends a JSONL record containing the query, wiki ID, answer,
@@ -85,14 +84,12 @@ class FeedbackLoop:
               extraction is disabled or fails).
             - ``feedback_file`` (str): Path to the JSONL file.
         """
-        timestamp = datetime.now(timezone.utc).isoformat()
+        timestamp = datetime.now(UTC).isoformat()
         source_titles = []
         if sources:
-            source_titles = [
-                s.get("page_title", "Unknown") for s in sources if s.get("page_title")
-            ]
+            source_titles = [s.get("page_title", "Unknown") for s in sources if s.get("page_title")]
 
-        record: Dict[str, Any] = {
+        record: dict[str, Any] = {
             "timestamp": timestamp,
             "wiki_id": wiki_id,
             "query": query,
@@ -129,7 +126,7 @@ class FeedbackLoop:
     def _enrich_background(
         self,
         wiki_id: str,
-        source_titles: List[str],
+        source_titles: list[str],
         query: str,
         answer: str,
     ) -> None:
@@ -147,7 +144,7 @@ class FeedbackLoop:
         if concepts:
             self._store_concepts(wiki_id, source_titles, concepts)
 
-    def _extract_concepts(self, query: str, answer: str) -> List[str]:
+    def _extract_concepts(self, query: str, answer: str) -> list[str]:
         """Extract key concepts from the query and answer using the LLM.
 
         Combines the query and answer into a single text for extraction.
@@ -170,7 +167,7 @@ class FeedbackLoop:
             response = self._llm.generate(
                 prompt=prompt,
                 system_prompt="You are a concept extraction assistant. "
-                             "Return only a JSON array of strings, nothing else.",
+                "Return only a JSON array of strings, nothing else.",
                 max_tokens=256,
                 temperature=0.0,
             )
@@ -183,7 +180,7 @@ class FeedbackLoop:
             return []
 
     @staticmethod
-    def _parse_concepts(response: str) -> List[str]:
+    def _parse_concepts(response: str) -> list[str]:
         """Parse concept list from an LLM response.
 
         Handles JSON array format and falls back to splitting by
@@ -207,7 +204,7 @@ class FeedbackLoop:
             items = [line.strip().lower() for line in text.splitlines() if line.strip()]
 
         seen = set()
-        deduped: List[str] = []
+        deduped: list[str] = []
         for item in items:
             item = item.strip("[]\",'. ")
             if len(item) < 2 or item in seen:
@@ -220,8 +217,8 @@ class FeedbackLoop:
     def _store_concepts(
         self,
         wiki_id: str,
-        source_titles: List[str],
-        concepts: List[str],
+        source_titles: list[str],
+        concepts: list[str],
     ) -> None:
         """Store extracted concepts in the knowledge graph.
 
@@ -246,12 +243,14 @@ class FeedbackLoop:
                     self._knowledge_graph.upsert_concept(wiki_id, title, concept)
             logger.info(
                 "Stored %d concepts for %d pages in wiki '%s'",
-                len(concepts), len(source_titles), wiki_id,
+                len(concepts),
+                len(source_titles),
+                wiki_id,
             )
         except Exception as exc:
             logger.warning("Failed to store concepts in knowledge graph: %s", exc)
 
-    def get_recent_interactions(self, limit: int = 10) -> List[Dict[str, Any]]:
+    def get_recent_interactions(self, limit: int = 10) -> list[dict[str, Any]]:
         """Read recent interactions from the feedback file.
 
         Reads the last ``limit`` records from the JSONL file in
@@ -267,10 +266,10 @@ class FeedbackLoop:
             return []
 
         try:
-            with open(self._feedback_file, "r", encoding="utf-8") as f:
+            with open(self._feedback_file, encoding="utf-8") as f:
                 lines = f.readlines()
 
-            records: List[Dict[str, Any]] = []
+            records: list[dict[str, Any]] = []
             for line in reversed(lines):
                 line = line.strip()
                 if not line:

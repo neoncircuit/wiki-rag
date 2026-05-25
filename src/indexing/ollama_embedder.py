@@ -6,11 +6,9 @@ embedding function class so it can be plugged directly into
 :class:`~src.indexing.vector_store.VectorStore`.
 """
 
-from typing import Any, List, Optional
-
 import requests
 
-from src.handlers.error_handler import WikiRagError, ErrorCategory
+from src.handlers.error_handler import ErrorCategory, WikiRagError
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -49,11 +47,13 @@ class OllamaEmbedder:
 
         logger.info(
             "OllamaEmbedder initialised (model=%s, url=%s, max_chars=%d)",
-            model, self._base_url, self._max_input_chars,
+            model,
+            self._base_url,
+            self._max_input_chars,
         )
 
     @property
-    def dimension(self) -> Optional[int]:
+    def dimension(self) -> int | None:
         """Return the embedding dimension (queried dynamically).
 
         Returns:
@@ -71,7 +71,7 @@ class OllamaEmbedder:
         except requests.RequestException:
             return None
 
-    def embed(self, text: str, prefix: str = "") -> List[float]:
+    def embed(self, text: str, prefix: str = "") -> list[float]:
         """Embed a single text string.
 
         Args:
@@ -99,7 +99,10 @@ class OllamaEmbedder:
         if len(text) > max_content:
             logger.warning(
                 "Text truncated from %d to %d chars (prefix=%d chars, model=%s)",
-                len(text), len(truncated_content), len(prefix), self._model,
+                len(text),
+                len(truncated_content),
+                len(prefix),
+                self._model,
             )
 
         max_retries = 3
@@ -131,7 +134,9 @@ class OllamaEmbedder:
                     if attempt < max_retries - 1:
                         logger.warning(
                             "Ollama 500 error on attempt %d/%d, retrying in 2s (body: %s)",
-                            attempt + 1, max_retries, body,
+                            attempt + 1,
+                            max_retries,
+                            body,
                         )
                         time.sleep(2)
                         continue
@@ -145,7 +150,7 @@ class OllamaEmbedder:
                     category=ErrorCategory.NETWORK,
                 ) from exc
 
-    def embed_batch(self, texts: List[str], prefix: str = "") -> List[List[float]]:
+    def embed_batch(self, texts: list[str], prefix: str = "") -> list[list[float]]:
         """Embed a batch of text strings sequentially.
 
         Uses ``/api/embeddings`` for each text individually.
@@ -215,7 +220,7 @@ class OllamaEmbeddingFunction:
         """
         return "ollama"
 
-    def __call__(self, input: List[str]) -> List[List[float]]:
+    def __call__(self, input: list[str]) -> list[list[float]]:
         """Embed a list of texts (ChromaDB interface).
 
         ChromaDB may pass large batches.  This method splits them
@@ -230,7 +235,7 @@ class OllamaEmbeddingFunction:
         """
         return self._embed_with_prefix(input, self._document_prefix)
 
-    def embed_documents(self, documents: List[str] = None, input: List[str] = None) -> List[List[float]]:
+    def embed_documents(self, documents: list[str] = None, input: list[str] = None) -> list[list[float]]:
         """Embed a list of documents (ChromaDB interface).
 
         Args:
@@ -243,7 +248,7 @@ class OllamaEmbeddingFunction:
         texts = input or documents or []
         return self._embed_with_prefix(texts, self._document_prefix)
 
-    def embed_query(self, text: str = "", input: str = "") -> List[List[float]]:
+    def embed_query(self, text: str = "", input: str = "") -> list[list[float]]:
         """Embed a single query string (ChromaDB interface).
 
         ChromaDB 1.5.x expects this to return ``List[List[float]]``
@@ -263,7 +268,7 @@ class OllamaEmbeddingFunction:
             query_text = input or text
         return [self._embedder.embed(query_text, prefix=self._query_prefix)]
 
-    def _embed_with_prefix(self, texts: List[str], prefix: str) -> List[List[float]]:
+    def _embed_with_prefix(self, texts: list[str], prefix: str) -> list[list[float]]:
         """Embed texts with a given prefix, processing in sub-batches.
 
         Args:
@@ -273,7 +278,7 @@ class OllamaEmbeddingFunction:
         Returns:
             List of embedding vectors.
         """
-        all_embeddings: List[List[float]] = []
+        all_embeddings: list[list[float]] = []
         for i in range(0, len(texts), self._batch_size):
             batch = texts[i : i + self._batch_size]
             embeddings = self._embedder.embed_batch(batch, prefix=prefix)

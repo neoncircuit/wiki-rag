@@ -4,16 +4,16 @@ Combines retrieval with LLM generation to answer natural language
 questions against a registered wiki's knowledge base.
 """
 
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 import yaml
-from pathlib import Path
 
 from src.indexing.vector_store import VectorStore
 from src.llm.base import BaseLLM
-from src.retrieval.retriever import Retriever
 from src.retrieval.query_transformer import QueryTransformer
 from src.retrieval.reranker import LLMReranker
+from src.retrieval.retriever import Retriever
 from src.utils.logger import get_logger
 from src.utils.token_counter import count_tokens
 
@@ -44,7 +44,7 @@ def _load_prompt_templates() -> dict:
         Dict of template strings.
     """
     try:
-        with open(_PROMPT_TEMPLATES_PATH, "r", encoding="utf-8") as f:
+        with open(_PROMPT_TEMPLATES_PATH, encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
     except (FileNotFoundError, yaml.YAMLError):
         return {}
@@ -57,7 +57,7 @@ def _load_retrieval_config() -> dict:
         Dict with ``top_k``, ``max_distance``, and ``max_context_tokens``.
     """
     try:
-        with open(_MODEL_CONFIG_PATH, "r", encoding="utf-8") as f:
+        with open(_MODEL_CONFIG_PATH, encoding="utf-8") as f:
             config = yaml.safe_load(f)
         return config.get("retrieval", {})
     except (FileNotFoundError, yaml.YAMLError):
@@ -71,7 +71,7 @@ def _load_advanced_config() -> dict:
         Dict with ``reranking`` and ``query_transformation`` settings.
     """
     try:
-        with open(_MODEL_CONFIG_PATH, "r", encoding="utf-8") as f:
+        with open(_MODEL_CONFIG_PATH, encoding="utf-8") as f:
             config = yaml.safe_load(f)
         return config.get("advanced_retrieval", {})
     except (FileNotFoundError, yaml.YAMLError):
@@ -97,6 +97,9 @@ class RAGPipeline:
         top_k_after_rerank: Number of results to keep after reranking.
         feedback_loop: Optional ``FeedbackLoop`` instance for recording
             query-answer interactions and extracting concepts.
+        config: Optional configuration dict.  When provided, ``retrieval``
+            and ``advanced_retrieval`` sections are read from it instead of
+            the global ``model_config.yaml`` file.
     """
 
     def __init__(
@@ -104,27 +107,38 @@ class RAGPipeline:
         llm: BaseLLM,
         vector_store: VectorStore,
         default_top_k: int = 5,
-        max_distance: Optional[float] = None,
+        max_distance: float | None = None,
         max_context_tokens: int = _DEFAULT_MAX_CONTEXT_TOKENS,
         retrieval_mode: str = "vector",
         enable_query_expansion: bool = False,
         enable_hyde: bool = False,
         enable_reranking: bool = False,
         top_k_after_rerank: int = 5,
-        feedback_loop: Optional[Any] = None,
+        feedback_loop: Any | None = None,
+        config: dict | None = None,
     ) -> None:
-        retrieval_config = _load_retrieval_config()
-        advanced_config = _load_advanced_config()
+        if config is not None:
+            retrieval_config = config.get("retrieval", {})
+            advanced_config = config.get("advanced_retrieval", {})
+        else:
+            retrieval_config = _load_retrieval_config()
+            advanced_config = _load_advanced_config()
 
         effective_top_k = default_top_k or retrieval_config.get("top_k", 5)
         effective_max_distance = max_distance if max_distance is not None else retrieval_config.get("max_distance")
-        effective_context_tokens = max_context_tokens or retrieval_config.get("max_context_tokens", _DEFAULT_MAX_CONTEXT_TOKENS)
+        effective_context_tokens = max_context_tokens or retrieval_config.get(
+            "max_context_tokens", _DEFAULT_MAX_CONTEXT_TOKENS
+        )
         effective_mode = retrieval_mode or retrieval_config.get("mode", "vector")
 
-        effective_query_expansion = enable_query_expansion or advanced_config.get("query_transformation", {}).get("enabled", False)
+        effective_query_expansion = enable_query_expansion or advanced_config.get("query_transformation", {}).get(
+            "enabled", False
+        )
         effective_hyde = enable_hyde or advanced_config.get("query_transformation", {}).get("hyde_enabled", False)
         effective_reranking = enable_reranking or advanced_config.get("reranking", {}).get("enabled", False)
-        effective_top_k_after_rerank = top_k_after_rerank or advanced_config.get("reranking", {}).get("top_k_after_rerank", 5)
+        effective_top_k_after_rerank = top_k_after_rerank or advanced_config.get("reranking", {}).get(
+            "top_k_after_rerank", 5
+        )
 
         self._llm = llm
         self._max_context_tokens = effective_context_tokens
@@ -152,6 +166,7 @@ class RAGPipeline:
                 rrf_k=hybrid_config.get("rrf_k", 60),
                 vector_weight=hybrid_config.get("vector_weight", 1.0),
                 bm25_weight=hybrid_config.get("bm25_weight", 1.0),
+                max_distance=effective_max_distance,
             )
         else:
             self._retriever = Retriever(
@@ -182,10 +197,10 @@ class RAGPipeline:
         self,
         wiki_id: str,
         question: str,
-        top_k: Optional[int] = None,
+        top_k: int | None = None,
         max_tokens: int = 1024,
         temperature: float = 0.3,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Answer a question using RAG against a specific wiki.
 
         Args:
@@ -288,7 +303,7 @@ class RAGPipeline:
             "usage": result.get("usage"),
         }
 
-    def _format_context(self, chunks: List[Dict[str, Any]]) -> str:
+    def _format_context(self, chunks: list[dict[str, Any]]) -> str:
         """Format retrieved chunks into a context block for the LLM.
 
         Each chunk is prefixed with a source header that includes the
@@ -301,7 +316,7 @@ class RAGPipeline:
         Returns:
             A formatted string with numbered context passages.
         """
-        parts: List[str] = []
+        parts: list[str] = []
         total_tokens = 0
 
         for i, chunk in enumerate(chunks, 1):
@@ -317,7 +332,10 @@ class RAGPipeline:
             if total_tokens + part_tokens > self._max_context_tokens:
                 logger.debug(
                     "Context budget reached: %d/%d tokens after %d/%d chunks",
-                    total_tokens, self._max_context_tokens, i - 1, len(chunks),
+                    total_tokens,
+                    self._max_context_tokens,
+                    i - 1,
+                    len(chunks),
                 )
                 break
 

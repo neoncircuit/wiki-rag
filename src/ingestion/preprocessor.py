@@ -6,13 +6,12 @@ suitable for embedding and chunking.
 """
 
 import re
-from typing import List
 
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_WIKITEXT_CLEANUP_PATTERNS: List[tuple[str, re.Pattern[str]]] = [
+_WIKITEXT_CLEANUP_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("infobox", re.compile(r"\{\{infobox.*?\}\}", re.DOTALL | re.IGNORECASE)),
     ("navbox", re.compile(r"\{\{navbox.*?\}\}", re.DOTALL | re.IGNORECASE)),
     ("navbox_close", re.compile(r"\{\{/navbox\}\}", re.DOTALL | re.IGNORECASE)),
@@ -60,7 +59,7 @@ def preprocess_wikitext(wikitext: str) -> str:
     """
     text = wikitext
 
-    for name, pattern in _WIKITEXT_CLEANUP_PATTERNS:
+    for _name, pattern in _WIKITEXT_CLEANUP_PATTERNS:
         text = pattern.sub("", text)
 
     text = _clean_orphaned_table_syntax(text)

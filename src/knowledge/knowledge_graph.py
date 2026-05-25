@@ -6,7 +6,7 @@ graph traversal for multi-hop related page discovery.
 
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from src.utils.logger import get_logger
 
@@ -71,10 +71,10 @@ class KnowledgeGraph:
             created automatically if it does not exist.
     """
 
-    def __init__(self, db_path: Optional[Path] = None) -> None:
+    def __init__(self, db_path: Path | None = None) -> None:
         self._db_path = Path(db_path) if db_path else _DEFAULT_DB_PATH
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn: Optional[sqlite3.Connection] = None
+        self._conn: sqlite3.Connection | None = None
         self._connect()
         self._init_schema()
         logger.info("KnowledgeGraph initialised at %s", self._db_path)
@@ -108,9 +108,9 @@ class KnowledgeGraph:
         self,
         wiki_id: str,
         source_page: str,
-        backlinks: List[str],
-        page_url: Optional[str] = None,
-        page_id: Optional[int] = None,
+        backlinks: list[str],
+        page_url: str | None = None,
+        page_id: int | None = None,
         chunk_count: int = 0,
     ) -> int:
         """Insert or update backlinks for a page.
@@ -151,7 +151,7 @@ class KnowledgeGraph:
         )
 
         upserted = 0
-        seen_targets: Set[str] = set()
+        seen_targets: set[str] = set()
         for target in backlinks:
             target = target.strip()
             if not target or target.lower() == source_page.lower():
@@ -179,7 +179,9 @@ class KnowledgeGraph:
         self._conn.commit()
         logger.info(
             "Upserted %d backlinks for page '%s' in wiki '%s'",
-            upserted, source_page[:50], wiki_id,
+            upserted,
+            source_page[:50],
+            wiki_id,
         )
         return upserted
 
@@ -205,7 +207,9 @@ class KnowledgeGraph:
         count = row[0] if row else 0
         logger.debug(
             "Backlink count for '%s' in wiki '%s': %d",
-            page_title[:50], wiki_id, count,
+            page_title[:50],
+            wiki_id,
+            count,
         )
         return count
 
@@ -236,7 +240,7 @@ class KnowledgeGraph:
         page_title: str,
         depth: int = 1,
         max_results: int = 50,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Discover pages related to a given page via backlink traversal.
 
         At depth 1, returns all pages that share at least one backlink
@@ -264,13 +268,13 @@ class KnowledgeGraph:
 
         cur = self._conn.cursor()
 
-        visited: Set[str] = {page_title.lower()}
-        results: List[Dict[str, Any]] = []
+        visited: set[str] = {page_title.lower()}
+        results: list[dict[str, Any]] = []
 
         current_pages = [page_title]
 
         for hop in range(1, depth + 1):
-            next_pages: List[str] = []
+            next_pages: list[str] = []
 
             for src in current_pages:
                 cur.execute(
@@ -307,12 +311,14 @@ class KnowledgeGraph:
                     visited.add(related_page.lower())
                     next_pages.append(related_page)
 
-                    results.append({
-                        "page_title": related_page,
-                        "backlink_count": self.get_backlink_count(wiki_id, related_page),
-                        "shared_targets": shared_count,
-                        "depth": hop,
-                    })
+                    results.append(
+                        {
+                            "page_title": related_page,
+                            "backlink_count": self.get_backlink_count(wiki_id, related_page),
+                            "shared_targets": shared_count,
+                            "depth": hop,
+                        }
+                    )
 
                     if len(results) >= max_results:
                         break
@@ -324,7 +330,10 @@ class KnowledgeGraph:
         results.sort(key=lambda r: r["shared_targets"], reverse=True)
         logger.info(
             "Found %d related pages for '%s' in wiki '%s' (depth=%d)",
-            len(results), page_title[:50], wiki_id, depth,
+            len(results),
+            page_title[:50],
+            wiki_id,
+            depth,
         )
         return results
 
@@ -332,7 +341,7 @@ class KnowledgeGraph:
         self,
         wiki_id: str,
         page_title: str,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Retrieve metadata for a single page.
 
         Args:
@@ -371,7 +380,7 @@ class KnowledgeGraph:
         wiki_id: str,
         page_title: str,
         limit: int = 50,
-    ) -> List[str]:
+    ) -> list[str]:
         """Get all pages that link to a given page.
 
         Args:
@@ -400,7 +409,7 @@ class KnowledgeGraph:
         wiki_id: str,
         page_title: str,
         limit: int = 50,
-    ) -> List[str]:
+    ) -> list[str]:
         """Get all pages that a given page links to.
 
         Args:
@@ -454,7 +463,8 @@ class KnowledgeGraph:
         self._conn.commit()
         logger.info(
             "Deleted all knowledge graph data for wiki '%s' (%d pages)",
-            wiki_id, count,
+            wiki_id,
+            count,
         )
         return count
 
@@ -521,7 +531,7 @@ class KnowledgeGraph:
         wiki_id: str,
         page_title: str,
         limit: int = 50,
-    ) -> List[str]:
+    ) -> list[str]:
         """Get concepts associated with a page.
 
         Args:

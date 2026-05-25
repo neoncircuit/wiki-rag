@@ -1,10 +1,9 @@
 """Tests for the feedback loop and concept extraction."""
 
 import json
-import time
 import tempfile
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock
 
 import pytest

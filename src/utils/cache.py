@@ -7,10 +7,9 @@ API calls during development and testing.
 
 import hashlib
 import json
-import os
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from src.utils.logger import get_logger
 
@@ -41,7 +40,7 @@ class DiskCache:
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         logger.debug("DiskCache initialised at %s (ttl=%ds)", self._cache_dir, self._ttl)
 
-    def _cache_key(self, url: str, params: Optional[Dict[str, Any]] = None) -> str:
+    def _cache_key(self, url: str, params: dict[str, Any] | None = None) -> str:
         """Generate a deterministic cache key from URL and params.
 
         Args:
@@ -67,7 +66,7 @@ class DiskCache:
         """
         return self._cache_dir / f"{key}.json"
 
-    def get(self, url: str, params: Optional[Dict[str, Any]] = None) -> Optional[Any]:
+    def get(self, url: str, params: dict[str, Any] | None = None) -> Any | None:
         """Retrieve a cached response if it exists and has not expired.
 
         Args:
@@ -84,7 +83,7 @@ class DiskCache:
             return None
 
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 entry = json.load(f)
 
             if self._ttl > 0:
@@ -105,7 +104,7 @@ class DiskCache:
         self,
         url: str,
         data: Any,
-        params: Optional[Dict[str, Any]] = None,
+        params: dict[str, Any] | None = None,
     ) -> None:
         """Store a response in the cache.
 

@@ -5,10 +5,8 @@ adaptive pipeline to route simple queries to LLM-only and complex
 multi-hop queries to the retrieval agent.
 """
 
-import json
 import re
 from enum import Enum
-from typing import Optional
 
 from src.utils.logger import get_logger
 
@@ -18,15 +16,15 @@ _CLASSIFICATION_PROMPT = (
     "Classify the following query by complexity.\n\n"
     "Rules:\n"
     "- SIMPLE: Direct factual lookup, single entity, short answer expected. "
-    "Examples: \"Who is X?\", \"What is Y?\", \"When did Z happen?\"\n"
+    'Examples: "Who is X?", "What is Y?", "When did Z happen?"\n'
     "- MEDIUM: Requires retrieval and some synthesis. "
-    "Examples: \"Compare X and Y\", \"What are the main features of X?\", "
-    "\"How does X work?\"\n"
+    'Examples: "Compare X and Y", "What are the main features of X?", '
+    '"How does X work?"\n'
     "- COMPLEX: Multi-hop reasoning, aggregation across sources, or "
     "requires multiple retrieval steps. "
-    "Examples: \"How does X relate to Y and affect Z?\", "
-    "\"List all characters who appeared in both season 1 and season 3\", "
-    "\"What are the differences between the game mechanics in early vs late updates?\"\n\n"
+    'Examples: "How does X relate to Y and affect Z?", '
+    '"List all characters who appeared in both season 1 and season 3", '
+    '"What are the differences between the game mechanics in early vs late updates?"\n\n'
     "Query: {query}\n\n"
     "Respond with ONLY one of these exact words: SIMPLE, MEDIUM, COMPLEX"
 )

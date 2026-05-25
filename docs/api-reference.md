@@ -91,6 +91,29 @@ python main.py remove <wiki_id>
 
 Removes the wiki from the registry and deletes its ChromaDB collection(s), summary collection (`{wiki_id}_summaries`), and BM25 index (if in hybrid mode).
 
+#### `eval`
+
+Evaluate RAG pipeline quality against a ground-truth dataset.
+
+```bash
+python main.py eval <wiki_id> [--mode MODE] [--pipeline-mode MODE] [--provider PROVIDER] [options]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `wiki_id` | Slug of the wiki to evaluate |
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--dataset` | Auto-resolve | Path to eval dataset JSONL |
+| `--mode` | `full` | Evaluation scope: `full`, `retrieval`, `generation` |
+| `--pipeline-mode` | `naive` | Pipeline variant: `naive`, `hybrid`, `adaptive`, `agent` |
+| `--provider` | From config | RAG LLM provider |
+| `--judge-provider` | Same as provider | Judge LLM provider |
+| `--top-k` | `5` | Number of chunks to retrieve |
+| `--output` | Auto-generated | Write results JSON to this path |
+| `--no-mlflow` | `false` | Disable MLFlow logging |
+
 ---
 
 ## `src/registry/registry.py`
@@ -165,6 +188,7 @@ During ingestion, `extract_backlinks()` is called on raw wikitext before preproc
 | `query` | `(wiki_id: str, query_text: str, top_k: int = 5)` | `list[dict]` | Search the wiki's collection. Each result has `text`, `metadata`, `distance`. |
 | `delete_collection` | `(wiki_id: str)` | `bool` | Delete the wiki's collection. Returns `False` if it did not exist. |
 | `get_collection` | `(wiki_id: str)` | `dict \| None` | Get collection metadata (`name`, `count`). Returns `None` if not found. |
+| `get_all_chunks` | `(wiki_id: str)` | `list[dict]` | Extract all chunks from a wiki's collection for re-indexing. Returns list of dicts with `text` and `metadata` keys. |
 
 ---
 
@@ -370,6 +394,7 @@ Combines vector and BM25 retrieval via RRF. Provides the same interface as `Retr
 | `rrf_k` | `int` | `60` | RRF smoothing constant |
 | `vector_weight` | `float` | `1.0` | Weight for vector retrieval results |
 | `bm25_weight` | `float` | `1.0` | Weight for BM25 retrieval results |
+| `max_distance` | `float or None` | `None` | Maximum distance threshold for vector retrieval within hybrid. Passed to internal Retriever. |
 
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|
@@ -429,6 +454,102 @@ Reranks retrieved chunks using LLM relevance scoring for improved precision.
 
 ---
 
+## `src/evaluation/`
+
+### `EvalDataset`
+
+Loads and validates JSONL ground-truth evaluation datasets.
+
+**Constructor**: `EvalDataset(path: str | Path)`
+
+Each line in the JSONL file must contain `query`, `expected_sources` (list of page titles), `difficulty` (`simple`, `medium`, or `complex`), and optionally `expected_answer`.
+
+| Method / Property | Signature | Returns | Description |
+|---------------------|-----------|---------|-------------|
+| `__len__` | `()` | `int` | Number of examples in the dataset. |
+| `__iter__` | `()` | `Iterator[dict]` | Iterate over dataset examples. |
+
+---
+
+### `RetrievalEvaluator`
+
+Computes retrieval quality metrics by comparing retrieved chunk titles against expected source titles.
+
+**Constructor**: `RetrievalEvaluator()`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `evaluate` | `(retrieved_titles: list[str], expected_titles: list[str])` | `dict` | Returns dict with `recall`, `precision`, `mrr`, `found` (list), `missing` (list). Title normalization (lowercase, whitespace collapse) is applied before matching. |
+
+---
+
+### `GenerationEvaluator`
+
+Scores generated answers using an LLM judge across multiple quality dimensions.
+
+**Constructor**: `GenerationEvaluator(judge: LLMJudge)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `judge` | `LLMJudge` | Required | LLM judge instance for scoring answers. |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `evaluate` | `(query: str, answer: str, context: str, sources: list[dict])` | `dict` | Returns dict with `faithfulness`, `relevance`, `coherence`, `completeness` scores (0-1 scale). |
+
+---
+
+### `LLMJudge`
+
+LLM-based scoring rubric for evaluating answer quality.
+
+**Constructor**: `LLMJudge(llm: BaseLLM)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `llm` | `BaseLLM` | Required | LLM provider used for scoring. |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `score_answer` | `(query: str, answer: str, context: str, rubric: str \| None = None)` | `dict` | Returns dict of dimension scores (faithfulness, relevance, coherence, completeness) on a 0-1 scale. Uses temperature 0.0 for deterministic scoring. |
+
+---
+
+### `PipelineEvaluator`
+
+Orchestrates end-to-end evaluation runs against a dataset, coordinating retrieval and generation evaluation.
+
+**Constructor**: `PipelineEvaluator(retrieval_evaluator: RetrievalEvaluator, generation_evaluator: GenerationEvaluator)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `retrieval_evaluator` | `RetrievalEvaluator` | Required | Evaluator for retrieval metrics. |
+| `generation_evaluator` | `GenerationEvaluator` | Required | Evaluator for generation metrics. |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `evaluate` | `(dataset: EvalDataset, wiki_id: str, pipeline_query_fn: Callable, mode: str = "full", top_k: int = 5)` | `EvalReport` | Run evaluation against the dataset. `mode` controls scope (`full`, `retrieval`, `generation`). Returns an `EvalReport` with aggregate and per-example metrics. |
+| `save_results` | `(report: EvalReport, path: str)` (static) | `None` | Serialize an `EvalReport` to JSON at the given path. |
+
+---
+
+### `MLFlowTracker`
+
+Logs evaluation results to an MLFlow tracking server for experiment comparison.
+
+**Constructor**: `MLFlowTracker(experiment_name: str, tracking_uri: str)`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `experiment_name` | `str` | Required | MLFlow experiment name. |
+| `tracking_uri` | `str` | Required | MLFlow tracking server URI. |
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `log_run` | `(report: EvalReport)` | `str` | Log all metrics from an `EvalReport` to MLFlow. Returns the MLFlow run ID. |
+
+---
+
 ## `src/pipeline/rag_pipeline.py`
 
 ### `RAGPipeline`
@@ -443,6 +564,7 @@ Reranks retrieved chunks using LLM relevance scoring for improved precision.
 | `max_distance` | `float | None` | `None` | Maximum distance threshold for filtering |
 | `max_context_tokens` | `int` | `4000` | Token budget for formatted context |
 | `retrieval_mode` | `str` | `"vector"` | Retrieval mode: `"vector"` or `"hybrid"` |
+| `config` | `dict or None` | `None` | Configuration override dict. When provided, reads retrieval and advanced_retrieval settings from it instead of loading from file. |
 
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|

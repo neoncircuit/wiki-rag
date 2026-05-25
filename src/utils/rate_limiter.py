@@ -7,7 +7,6 @@ per second per unique host. Each host gets its own independent bucket.
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Dict, Optional
 
 from src.utils.logger import get_logger
 
@@ -71,11 +70,11 @@ class RateLimiter:
     def __init__(
         self,
         requests_per_second: float = 2.0,
-        burst_size: Optional[float] = None,
+        burst_size: float | None = None,
     ) -> None:
         self._requests_per_second = requests_per_second
         self._burst_size = burst_size or requests_per_second * 2
-        self._buckets: Dict[str, _TokenBucket] = {}
+        self._buckets: dict[str, _TokenBucket] = {}
         self._lock = threading.Lock()
 
     def wait(self, host: str) -> float:
@@ -95,7 +94,7 @@ class RateLimiter:
                 )
             return self._buckets[host].consume()
 
-    def reset(self, host: Optional[str] = None) -> None:
+    def reset(self, host: str | None = None) -> None:
         """Reset the token bucket for *host*, or all hosts if ``None``.
 
         Args:

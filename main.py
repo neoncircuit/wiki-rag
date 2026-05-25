@@ -8,17 +8,12 @@ Anthropic Claude (requires ``ANTHROPIC_API_KEY``).
 
 import sys
 from pathlib import Path
-from typing import Optional
 
 import click
 import yaml
 from dotenv import load_dotenv
 
-_PROJECT_ROOT = Path(__file__).resolve().parent
-
-load_dotenv(_PROJECT_ROOT / ".env")
-
-from src.handlers.error_handler import WikiRagError, ErrorCategory
+from src.handlers.error_handler import WikiRagError
 from src.indexing.vector_store import VectorStore
 from src.ingestion.ingestor import Ingestor
 from src.llm.base import BaseLLM, LLMError
@@ -26,7 +21,10 @@ from src.pipeline.rag_pipeline import RAGPipeline
 from src.registry.registry import WikiRegistry
 from src.utils.logger import get_logger, setup_logging
 from src.utils.rate_limiter import RateLimiter
-from src.utils.cache import DiskCache
+
+_PROJECT_ROOT = Path(__file__).resolve().parent
+
+load_dotenv(_PROJECT_ROOT / ".env")
 
 setup_logging()
 logger = get_logger(__name__)
@@ -41,13 +39,73 @@ def _load_config() -> dict:
         Parsed configuration dictionary.
     """
     try:
-        with open(_MODEL_CONFIG_PATH, "r", encoding="utf-8") as f:
+        with open(_MODEL_CONFIG_PATH, encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
     except (FileNotFoundError, yaml.YAMLError):
         return {}
 
 
-def _create_llm(provider: Optional[str] = None) -> BaseLLM:
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Recursively merge *override* into *base* (override wins on conflicts).
+
+    Args:
+        base: The base configuration dict.
+        override: The override dict to merge on top.
+
+    Returns:
+        A new merged dict (does not mutate inputs).
+    """
+    result = base.copy()
+    for key, value in override.items():
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def _load_wiki_config(wiki_id: str) -> dict:
+    """Load global config with per-wiki overrides applied.
+
+    Args:
+        wiki_id: The wiki identifier to look up overrides for.
+
+    Returns:
+        Merged configuration dict with wiki-specific overrides applied.
+    """
+    config = _load_config()
+    wiki_overrides = config.get("wikis", {}).get(wiki_id, {})
+    if wiki_overrides:
+        logger.info("Applying per-wiki config overrides for '%s'", wiki_id)
+        return _deep_merge(config, wiki_overrides)
+    return config
+
+
+def _resolve_dataset_path(wiki_id: str) -> Path:
+    """Resolve the eval dataset path, trying both hyphen and underscore variants.
+
+    Args:
+        wiki_id: The wiki identifier (may contain hyphens or underscores).
+
+    Returns:
+        Path to the found JSONL file.
+
+    Raises:
+        FileNotFoundError: If neither variant exists on disk.
+    """
+    eval_dir = _PROJECT_ROOT / "data" / "eval"
+    candidates = [
+        eval_dir / f"{wiki_id}_eval.jsonl",
+        eval_dir / f"{wiki_id.replace('-', '_')}_eval.jsonl",
+        eval_dir / f"{wiki_id.replace('_', '-')}_eval.jsonl",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"No eval dataset found for '{wiki_id}'. Tried: {[str(c) for c in candidates]}")
+
+
+def _create_llm(provider: str | None = None) -> BaseLLM:
     """Create an LLM client based on the configured or specified provider.
 
     Args:
@@ -75,7 +133,7 @@ def _create_llm(provider: Optional[str] = None) -> BaseLLM:
                 base_url=llm_config.get("base_url", "http://localhost:11434"),
             )
         except LLMError as exc:
-            raise click.ClickException(str(exc))
+            raise click.ClickException(str(exc)) from exc
 
     elif provider == "claude" or provider == "anthropic":
         from src.llm.claude_client import ClaudeClient
@@ -85,7 +143,7 @@ def _create_llm(provider: Optional[str] = None) -> BaseLLM:
                 model=llm_config.get("model", "claude-sonnet-4-20250514"),
             )
         except LLMError as exc:
-            raise click.ClickException(str(exc))
+            raise click.ClickException(str(exc)) from exc
 
     else:
         raise click.ClickException(f"Unknown LLM provider: '{provider}'. Use 'ollama' or 'claude'.")
@@ -204,7 +262,7 @@ def index(wiki_id: str, with_summaries: bool) -> None:
 
         count = vector_store.upsert_chunks(wiki_id, result["chunks"])
 
-        config = _load_config()
+        config = _load_wiki_config(wiki_id)
         retrieval_mode = config.get("retrieval", {}).get("mode", "vector")
         if retrieval_mode == "hybrid":
             from src.retrieval.bm25_index import BM25Index
@@ -239,7 +297,7 @@ def index(wiki_id: str, with_summaries: bool) -> None:
     default=None,
     help="Query mode (default: from config, falls back to naive).",
 )
-def query(wiki_id: str, question: str, top_k: int, provider: Optional[str], mode: Optional[str]) -> None:
+def query(wiki_id: str, question: str, top_k: int, provider: str | None, mode: str | None) -> None:
     """Query a registered wiki with a natural language question."""
     registry = _load_registry()
     vector_store = _load_vector_store()
@@ -252,7 +310,7 @@ def query(wiki_id: str, question: str, top_k: int, provider: Optional[str], mode
     if wiki["status"] != "indexed":
         click.echo(f"Warning: Wiki '{wiki_id}' has not been indexed yet (status: {wiki['status']}).", err=True)
 
-    config = _load_config()
+    config = _load_wiki_config(wiki_id)
 
     effective_mode = mode or config.get("adaptive", {}).get("default_mode", "naive")
     effective_mode = effective_mode.lower()
@@ -264,9 +322,8 @@ def query(wiki_id: str, question: str, top_k: int, provider: Optional[str], mode
     try:
         if effective_mode == "adaptive":
             from src.pipeline.adaptive_pipeline import AdaptiveRAGPipeline
-            from src.pipeline.query_classifier import QueryClassifier
 
-            rag_pipeline = RAGPipeline(llm=llm, vector_store=vector_store, default_top_k=top_k)
+            rag_pipeline = RAGPipeline(llm=llm, vector_store=vector_store, default_top_k=top_k, config=config)
             adaptive_config = config.get("adaptive", {})
             pipeline = AdaptiveRAGPipeline(
                 llm=llm,
@@ -291,11 +348,11 @@ def query(wiki_id: str, question: str, top_k: int, provider: Optional[str], mode
             result = agent.run(wiki_id, question, top_k=top_k)
 
         elif effective_mode == "hybrid":
-            pipeline = RAGPipeline(llm=llm, vector_store=vector_store, default_top_k=top_k, retrieval_mode="hybrid")
+            pipeline = RAGPipeline(llm=llm, vector_store=vector_store, default_top_k=top_k, retrieval_mode="hybrid", config=config)
             result = pipeline.query(wiki_id, question, top_k=top_k)
 
         else:
-            pipeline = RAGPipeline(llm=llm, vector_store=vector_store, default_top_k=top_k, retrieval_mode="vector")
+            pipeline = RAGPipeline(llm=llm, vector_store=vector_store, default_top_k=top_k, retrieval_mode="vector", config=config)
             result = pipeline.query(wiki_id, question, top_k=top_k)
 
     except WikiRagError as exc:
@@ -313,7 +370,7 @@ def query(wiki_id: str, question: str, top_k: int, provider: Optional[str], mode
     if result.get("tool_trace"):
         click.echo(click.style("Agent trace:", bold=True))
         for entry in result["tool_trace"]:
-            args_str = ", ".join(f"{k}=\"{v}\"" for k, v in entry.get("args", {}).items())
+            args_str = ", ".join(f'{k}="{v}"' for k, v in entry.get("args", {}).items())
             click.echo(f"  [{entry['iteration']}] {entry['tool']}({args_str})")
         click.echo()
 
@@ -324,9 +381,173 @@ def query(wiki_id: str, question: str, top_k: int, provider: Optional[str], mode
 
     if result.get("usage"):
         usage = result["usage"]
-        click.echo(
-            f"\nTokens: {usage.get('input_tokens', '?')} in / {usage.get('output_tokens', '?')} out"
-        )
+        click.echo(f"\nTokens: {usage.get('input_tokens', '?')} in / {usage.get('output_tokens', '?')} out")
+
+
+@cli.command()
+@click.argument("wiki_id")
+@click.option(
+    "--dataset",
+    type=click.Path(),
+    default=None,
+    help="Path to eval dataset JSONL (default: data/eval/{wiki_id}_eval.jsonl).",
+)
+@click.option(
+    "--mode",
+    type=click.Choice(["full", "retrieval", "generation"], case_sensitive=False),
+    default="full",
+    help="Evaluation scope (default: full).",
+)
+@click.option(
+    "--pipeline-mode",
+    type=click.Choice(["naive", "hybrid", "adaptive", "agent"], case_sensitive=False),
+    default="naive",
+    help="Pipeline variant to evaluate (default: naive).",
+)
+@click.option(
+    "--provider",
+    type=click.Choice(["ollama", "claude"], case_sensitive=False),
+    default=None,
+    help="RAG LLM provider (default: from config).",
+)
+@click.option(
+    "--judge-provider",
+    type=click.Choice(["ollama", "claude"], case_sensitive=False),
+    default=None,
+    help="Judge LLM provider (default: same as provider).",
+)
+@click.option(
+    "--top-k",
+    type=int,
+    default=5,
+    help="Number of chunks to retrieve (default: 5).",
+)
+@click.option(
+    "--output",
+    type=click.Path(),
+    default=None,
+    help="Write results JSON to this path.",
+)
+@click.option(
+    "--no-mlflow",
+    is_flag=True,
+    default=False,
+    help="Disable MLFlow logging.",
+)
+def eval_cmd(
+    wiki_id: str,
+    dataset: str | None,
+    mode: str,
+    pipeline_mode: str,
+    provider: str | None,
+    judge_provider: str | None,
+    top_k: int,
+    output: str | None,
+    no_mlflow: bool,
+) -> None:
+    """Evaluate RAG pipeline quality against a ground-truth dataset."""
+    from src.evaluation.dataset import EvalDataset
+    from src.evaluation.generation_evaluator import GenerationEvaluator
+    from src.evaluation.judge import LLMJudge
+    from src.evaluation.mlflow_tracker import MLFlowTracker
+    from src.evaluation.pipeline_evaluator import PipelineEvaluator
+    from src.evaluation.retrieval_evaluator import RetrievalEvaluator
+
+    registry = _load_registry()
+    wiki = registry.get_wiki(wiki_id)
+    if not wiki:
+        click.echo(f"Error: Wiki '{wiki_id}' is not registered.", err=True)
+        sys.exit(1)
+
+    dataset_path = dataset or str(_resolve_dataset_path(wiki_id))
+    try:
+        eval_dataset = EvalDataset(dataset_path)
+    except FileNotFoundError:
+        click.echo(f"Error: Eval dataset not found: {dataset_path}", err=True)
+        sys.exit(1)
+
+    config = _load_wiki_config(wiki_id)
+    eval_config = config.get("evaluation", {})
+
+    rag_llm = _create_llm(provider)
+    effective_judge_provider = judge_provider or provider or config.get("llm", {}).get("provider", "ollama")
+    judge_llm = _create_llm(effective_judge_provider)
+
+    click.echo(f"Evaluating '{wiki['name']}' ({len(eval_dataset)} samples, mode={mode}, pipeline={pipeline_mode})\n")
+
+    vector_store = _load_vector_store()
+
+    effective_retrieval_mode = config.get("retrieval", {}).get("mode", "vector")
+    if pipeline_mode == "hybrid" or effective_retrieval_mode == "hybrid":
+        effective_retrieval_mode = "hybrid"
+        from src.retrieval.bm25_index import BM25Index
+
+        bm25_index = BM25Index()
+        if not bm25_index.load(wiki_id):
+            click.echo(f"Building BM25 index for '{wiki_id}' from existing chunks...")
+            chunks = vector_store.get_all_chunks(wiki_id)
+            if chunks:
+                bm25_index.build(wiki_id, chunks)
+                click.echo(f"Built BM25 index: {len(chunks)} chunks.")
+            else:
+                click.echo(f"Warning: No chunks found for '{wiki_id}'. Hybrid retrieval may not work.", err=True)
+
+    pipeline = RAGPipeline(
+        llm=rag_llm,
+        vector_store=vector_store,
+        default_top_k=top_k,
+        retrieval_mode=effective_retrieval_mode,
+        config=config,
+    )
+
+    def query_fn(wid: str, question: str, top_k: int = top_k) -> dict:
+        return pipeline.query(wid, question, top_k=top_k)
+
+    generation_evaluator = None
+    if mode in ("full", "generation"):
+        generation_evaluator = GenerationEvaluator(judge=LLMJudge(llm=judge_llm))
+
+    evaluator = PipelineEvaluator(
+        retrieval_evaluator=RetrievalEvaluator(),
+        generation_evaluator=generation_evaluator,
+    )
+
+    report = evaluator.evaluate(
+        dataset=eval_dataset,
+        wiki_id=wiki_id,
+        pipeline_query_fn=query_fn,
+        pipeline_mode=pipeline_mode,
+        model=rag_llm.__class__.__name__,
+        judge_model=judge_llm.__class__.__name__,
+    )
+
+    click.echo(click.style("Evaluation Results", bold=True))
+    click.echo(f"  Samples: {report.num_samples}")
+    click.echo(f"  Pipeline: {report.pipeline_mode}")
+
+    if report.mean_scores:
+        click.echo(click.style("\n  Mean Scores:", bold=True))
+        for metric, value in report.mean_scores.items():
+            click.echo(f"    {metric}: {value:.3f}")
+
+    if report.scores_by_difficulty:
+        click.echo(click.style("\n  Scores by Difficulty:", bold=True))
+        for difficulty, scores in report.scores_by_difficulty.items():
+            click.echo(f"    [{difficulty}]")
+            for metric, value in scores.items():
+                click.echo(f"      {metric}: {value:.3f}")
+
+    output_path = output or str(_PROJECT_ROOT / "data" / "eval" / "results" / f"{report.run_id}.json")
+    PipelineEvaluator.save_results(report, output_path)
+    click.echo(f"\nResults saved to: {output_path}")
+
+    if not no_mlflow:
+        mlflow_experiment = eval_config.get("mlflow_experiment", "wiki-rag-evaluation")
+        mlflow_uri = eval_config.get("mlflow_tracking_uri")
+        tracker = MLFlowTracker(experiment_name=mlflow_experiment, tracking_uri=mlflow_uri)
+        run_id = tracker.log_run(report)
+        if run_id:
+            click.echo(f"MLFlow run: {run_id}")
 
 
 @cli.command()
@@ -346,10 +567,11 @@ def remove(wiki_id: str) -> None:
         vector_store.delete_collection(wiki_id)
 
         from src.knowledge.summary_store import SummaryStore
+
         summary_store = SummaryStore(vector_store)
         summary_store.delete_collection(wiki_id)
 
-        config = _load_config()
+        config = _load_wiki_config(wiki_id)
         retrieval_mode = config.get("retrieval", {}).get("mode", "vector")
         if retrieval_mode == "hybrid":
             from src.retrieval.bm25_index import BM25Index

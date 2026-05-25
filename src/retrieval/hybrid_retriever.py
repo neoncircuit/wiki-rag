@@ -6,7 +6,7 @@ the same ``retrieve(wiki_id, query, top_k)`` interface as the
 standard ``Retriever`` class.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.indexing.vector_store import VectorStore
 from src.retrieval.bm25_index import BM25Index
@@ -46,8 +46,9 @@ class HybridRetriever:
         rrf_k: int = _DEFAULT_RRF_K,
         vector_weight: float = _DEFAULT_VECTOR_WEIGHT,
         bm25_weight: float = _DEFAULT_BM25_WEIGHT,
+        max_distance: float | None = None,
     ) -> None:
-        self._vector_retriever = Retriever(vector_store)
+        self._vector_retriever = Retriever(vector_store, max_distance=max_distance)
         self._bm25_index = bm25_index
         self._default_top_k = default_top_k
         self._fetch_multiplier = fetch_multiplier
@@ -56,18 +57,20 @@ class HybridRetriever:
         self._bm25_weight = bm25_weight
 
         logger.info(
-            "HybridRetriever initialised (top_k=%d, fetch_x%d, rrf_k=%d, "
-            "vector_w=%.1f, bm25_w=%.1f)",
-            default_top_k, fetch_multiplier, rrf_k,
-            vector_weight, bm25_weight,
+            "HybridRetriever initialised (top_k=%d, fetch_x%d, rrf_k=%d, vector_w=%.1f, bm25_w=%.1f)",
+            default_top_k,
+            fetch_multiplier,
+            rrf_k,
+            vector_weight,
+            bm25_weight,
         )
 
     def retrieve(
         self,
         wiki_id: str,
         query: str,
-        top_k: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """Search a wiki using both vector and BM25 retrieval, fused via RRF.
 
         Args:
@@ -87,7 +90,10 @@ class HybridRetriever:
 
         logger.info(
             "Hybrid retrieval for '%s' on '%s' (fetch=%d, final=%d)",
-            query[:50], wiki_id, fetch_n, k,
+            query[:50],
+            wiki_id,
+            fetch_n,
+            k,
         )
 
         vector_results = self._vector_retriever.retrieve(wiki_id, query, top_k=fetch_n)

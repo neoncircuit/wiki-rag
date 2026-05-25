@@ -7,8 +7,9 @@ retrieval.
 """
 
 import json
+import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from rank_bm25 import BM25Okapi
 
@@ -17,6 +18,22 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 _DEFAULT_DATA_DIR = Path("data/bm25")
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _tokenize(text: str) -> list[str]:
+    """Tokenize text into lowercase alphanumeric words.
+
+    Strips punctuation so that ``"game?"`` matches ``"game"``.
+
+    Args:
+        text: Raw text to tokenize.
+
+    Returns:
+        List of lowercase word tokens.
+    """
+    return _WORD_RE.findall(text.lower())
 
 
 class BM25Index:
@@ -31,12 +48,12 @@ class BM25Index:
         data_dir: Directory for persisted index files.
     """
 
-    def __init__(self, data_dir: Optional[Path] = None) -> None:
+    def __init__(self, data_dir: Path | None = None) -> None:
         self._data_dir = Path(data_dir) if data_dir else _DEFAULT_DATA_DIR
-        self._indices: Dict[str, BM25Okapi] = {}
-        self._documents: Dict[str, List[Dict[str, Any]]] = {}
+        self._indices: dict[str, BM25Okapi] = {}
+        self._documents: dict[str, list[dict[str, Any]]] = {}
 
-    def build(self, wiki_id: str, chunks: List[Dict[str, Any]]) -> None:
+    def build(self, wiki_id: str, chunks: list[dict[str, Any]]) -> None:
         """Build and persist a BM25 index for a wiki.
 
         Args:
@@ -48,7 +65,7 @@ class BM25Index:
             logger.warning("No chunks to index for wiki '%s'", wiki_id)
             return
 
-        corpus = [chunk["text"] for chunk in chunks]
+        corpus = [_tokenize(chunk["text"]) for chunk in chunks]
         index = BM25Okapi(corpus)
 
         self._indices[wiki_id] = index
@@ -61,7 +78,9 @@ class BM25Index:
 
         logger.info(
             "Built BM25 index for '%s': %d chunks, saved to %s",
-            wiki_id, len(chunks), path,
+            wiki_id,
+            len(chunks),
+            path,
         )
 
     def load(self, wiki_id: str) -> bool:
@@ -82,14 +101,14 @@ class BM25Index:
             logger.debug("No persisted BM25 index for '%s'", wiki_id)
             return False
 
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             chunks = json.load(f)
 
         if not chunks:
             logger.warning("Persisted BM25 index for '%s' is empty", wiki_id)
             return False
 
-        corpus = [chunk["text"] for chunk in chunks]
+        corpus = [_tokenize(chunk["text"]) for chunk in chunks]
         self._indices[wiki_id] = BM25Okapi(corpus)
         self._documents[wiki_id] = chunks
 
@@ -101,7 +120,7 @@ class BM25Index:
         wiki_id: str,
         query: str,
         top_k: int = 5,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Search a wiki's BM25 index for chunks matching the query.
 
         If the index is not already loaded, attempts to load it from
@@ -123,23 +142,27 @@ class BM25Index:
         index = self._indices[wiki_id]
         docs = self._documents[wiki_id]
 
-        tokenized_query = query.lower().split()
+        tokenized_query = _tokenize(query)
         scores = index.get_scores(tokenized_query)
 
         ranked_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
 
         for idx in ranked_indices[:top_k]:
             chunk = docs[idx]
-            results.append({
-                "text": chunk["text"],
-                "metadata": chunk.get("metadata", {}),
-                "score": float(scores[idx]),
-            })
+            results.append(
+                {
+                    "text": chunk["text"],
+                    "metadata": chunk.get("metadata", {}),
+                    "score": float(scores[idx]),
+                }
+            )
 
         logger.info(
             "BM25 search for '%s' on '%s': %d results",
-            query[:50], wiki_id, len(results),
+            query[:50],
+            wiki_id,
+            len(results),
         )
         return results
 

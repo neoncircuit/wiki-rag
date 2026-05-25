@@ -1,14 +1,12 @@
 """Unit tests for WikiRegistry CRUD operations."""
 
-import os
-import tempfile
-from pathlib import Path
+from datetime import UTC
 
 import pytest
 import yaml
 
-from src.handlers.error_handler import WikiRagError, ErrorCategory
-from src.registry.registry import WikiRegistry, VALID_STATUSES
+from src.handlers.error_handler import ErrorCategory, WikiRagError
+from src.registry.registry import WikiRegistry
 
 
 @pytest.fixture
@@ -170,8 +168,9 @@ class TestWikiStatusUpdate:
 
     def test_update_status_custom_timestamp(self, preloaded_registry):
         """Explicit timestamp is respected when provided."""
-        from datetime import datetime, timezone
-        ts = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        from datetime import datetime
+
+        ts = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
         wiki = preloaded_registry.update_status("minecraft", "indexed", last_indexed=ts)
         assert wiki["last_indexed"] == "2025-01-01T12:00:00+00:00"
 

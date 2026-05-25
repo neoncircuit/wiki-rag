@@ -527,6 +527,113 @@ Each line in `data/feedback/feedback.jsonl` is a JSON object:
 }
 ```
 
+## Per-Wiki Configuration
+
+Each registered wiki can override global settings from `config/model_config.yaml` via the `wikis:` top-level key. This allows different wikis to use different retrieval modes, hybrid weights, query expansion settings, or any other configurable parameter without duplicating the entire config file.
+
+### Deep Merge Behaviour
+
+Override values are deep-merged onto the global configuration:
+
+- **Override wins**: If a key exists in both the global config and the per-wiki override, the per-wiki value takes precedence.
+- **Unset keys fall through**: Keys not present in the per-wiki override inherit their values from the global defaults.
+
+This means a wiki only needs to specify the keys it wants to change. All other settings propagate from the global config automatically.
+
+### Use Cases
+
+- A wiki heavy on proper nouns may benefit from BM25-heavy hybrid weights.
+- A wiki with short, factual pages may work best with vector-only retrieval and no query expansion.
+- A wiki with long, detailed pages may need query expansion and reranking enabled.
+
+See the [Configuration Reference](configuration.md#per-wiki-configuration-overrides) for the full list of overridable keys and example YAML.
+
+## Evaluation Framework
+
+The evaluation framework provides automated quality assessment of the RAG pipeline against ground-truth datasets. It measures both retrieval accuracy and generation quality, with per-difficulty breakdowns and MLFlow integration for tracking experiments over time.
+
+### Components
+
+| Component | Module | Purpose |
+|-----------|--------|---------|
+| `EvalDataset` | `src/evaluation/` | Loads and validates JSONL ground-truth datasets |
+| `RetrievalEvaluator` | `src/evaluation/` | Computes retrieval metrics (recall, precision, MRR) |
+| `GenerationEvaluator` | `src/evaluation/` | Scores generated answers via LLM judge |
+| `LLMJudge` | `src/evaluation/` | LLM-based scoring for faithfulness, relevance, coherence |
+| `PipelineEvaluator` | `src/evaluation/` | Orchestrates end-to-end evaluation runs |
+| `MLFlowTracker` | `src/evaluation/` | Logs evaluation results to MLFlow |
+
+### Evaluation Flow
+
+```mermaid
+flowchart TD
+    A[EvalDataset] --> B[PipelineEvaluator]
+    B --> C{Mode?}
+    C -->|retrieval or full| D[RetrievalEvaluator]
+    C -->|generation or full| E[GenerationEvaluator]
+    D --> F[Retrieval Metrics]
+    E --> G[LLMJudge]
+    G --> H[Generation Metrics]
+    F --> I[EvalReport]
+    H --> I
+    I --> J[MLFlowTracker]
+    J --> K[(MLFlow Server)]
+
+    style A fill:#4a9eff,color:#fff
+    style I fill:#2ecc71,color:#fff
+    style J fill:#f39c12,color:#fff
+    style K fill:#d4edda,color:#333
+```
+
+### Retrieval Metrics
+
+Retrieval evaluation compares the titles of retrieved chunks against expected source titles from the ground-truth dataset. Title normalization (lowercase, whitespace collapse) ensures fair matching.
+
+| Metric | Description |
+|--------|-------------|
+| **Recall** | Fraction of expected sources found in retrieved results |
+| **Precision** | Fraction of retrieved results that match expected sources |
+| **MRR** | Mean Reciprocal Rank -- inverse rank of the first correct result |
+| **Found** | List of expected sources that were retrieved |
+| **Missing** | List of expected sources that were not retrieved |
+
+### Generation Metrics
+
+Generation evaluation uses an LLM judge to score the quality of generated answers on a 0-1 scale across four dimensions:
+
+| Metric | Description |
+|--------|-------------|
+| **Faithfulness** | Whether the answer is grounded in the provided context (no hallucination) |
+| **Relevance** | Whether the answer addresses the question asked |
+| **Coherence** | Whether the answer is logically structured and well-formed |
+| **Completeness** | Whether the answer covers all aspects of the question |
+
+### Per-Difficulty Breakdowns
+
+Metrics are computed both as overall aggregates and broken down by query difficulty level:
+
+- **Simple**: Direct factual lookups
+- **Medium**: Queries requiring synthesis across chunks
+- **Complex**: Multi-hop reasoning and aggregation
+
+This allows identifying whether the pipeline struggles with particular complexity levels and tuning retrieval or generation strategies accordingly.
+
+### CLI Usage
+
+```bash
+# Full evaluation (retrieval + generation)
+python main.py eval squid-game --mode full
+
+# Retrieval-only evaluation
+python main.py eval squid-game --mode retrieval
+
+# Generation-only evaluation with a specific pipeline mode
+python main.py eval squid-game --mode generation --pipeline-mode hybrid
+
+# Disable MLFlow logging
+python main.py eval squid-game --mode full --no-mlflow
+```
+
 ## Adaptive RAG Pipeline
 
 The `AdaptiveRAGPipeline` classifies incoming queries by complexity and routes them to the optimal retrieval strategy, avoiding unnecessary computation for simple questions while enabling multi-step reasoning for complex ones.

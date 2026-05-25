@@ -209,3 +209,36 @@
 - [x] Add a demo cell for Phase 10a showing auto-generated summaries and backlink graph
 - [x] Add a demo cell for Phase 11 showing the agent's tool call trace for a complex multi-hop question
 - [x] Update `docs/architecture.md` with updated flow diagram covering Phases 8-11
+
+## Phase 12 -- Evaluation Framework
+
+- [x] Create `src/evaluation/dataset.py` -- `EvalDataset` loads JSONL eval datasets with question, expected_sources, difficulty fields; validates schema on load
+- [x] Create `src/evaluation/retrieval_evaluator.py` -- `RetrievalEvaluator` with `evaluate(retrieved, expected)` computing source recall, precision, MRR; title normalization (hyphen/space/case-insensitive)
+- [x] Create `src/evaluation/judge.py` -- `LLMJudge` with `score_answer(query, answer, context, rubric)` for LLM-as-judge scoring
+- [x] Create `src/evaluation/generation_evaluator.py` -- `GenerationEvaluator` scoring answer quality via LLM judge
+- [x] Create `src/evaluation/rubrics.py` -- Scoring rubric definitions (faithfulness, relevance, coherence, completeness)
+- [x] Create `src/evaluation/pipeline_evaluator.py` -- `PipelineEvaluator` orchestrating retrieval and generation evaluation with per-difficulty breakdowns; saves JSON results
+- [x] Create `src/evaluation/mlflow_tracker.py` -- `MLFlowTracker` logging eval runs to MLFlow with metrics and params
+- [x] Add `eval` CLI command to `main.py` with `--mode` (full/retrieval/generation), `--pipeline-mode`, `--provider`, `--judge-provider`, `--top-k`, `--output`, `--no-mlflow` options
+- [x] Create `data/eval/squid_game_eval.jsonl` -- 28 samples (10 simple, 8 medium, 10 complex) with ground-truth expected sources
+- [x] Add `_resolve_dataset_path()` for hyphen/underscore wiki_id fallback
+- [x] Add tests for retrieval evaluator title normalization (7 new tests)
+
+## Phase 13 -- Retrieval Quality Tuning
+
+- [x] Fix BM25 tokenization: use regex `[a-z0-9]+` instead of `split()` to strip punctuation (scores were 0.000 before)
+- [x] Fix eval dataset: correct 19 samples with wrong expected page titles (Glass Bridge -> Glass Stepping Stones, etc.)
+- [x] Add per-wiki config overrides via `_deep_merge()` and `_load_wiki_config()` in `main.py`
+- [x] Add `config: dict | None = None` parameter to `RAGPipeline.__init__` -- reads retrieval/advanced_retrieval from passed config instead of file
+- [x] Wire per-wiki config through to RAGPipeline in `query` and `eval` CLI commands
+- [x] Fix HybridRetriever vector retrieval: pass `max_distance` to internal Retriever (was defaulting to 1.5, filtering all L2 results)
+- [x] Fix reranker score parsing: improved prompt ("OUTPUT ONLY a JSON array"), better fallback parsing (embedded JSON array, 0-10 range filter)
+- [x] Add `get_all_chunks()` to VectorStore for BM25 index rebuilding from existing collections
+- [x] Add BM25 auto-build in eval_cmd when hybrid mode detected
+
+## Testing & Validation
+
+- [x] 302 tests across 18 test files (all passing)
+- [x] Squid Game retrieval eval: recall 0.298, MRR 0.393, precision 0.200 (28 samples)
+- [x] MLFlow tracking operational at http://localhost:5000
+- [x] Complex query recall improved from 0.000 to 0.125

@@ -406,6 +406,123 @@ python main.py query squid-game "List all games with their survival rules" --mod
 
 ---
 
+## evaluation
+
+Configuration for the automated RAG pipeline evaluation framework.
+
+### evaluation Keys
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `judge_provider` | string | `"ollama"` | LLM provider for the evaluation judge. |
+| `judge_model` | string | `"mistral"` | Model name used by the judge for scoring answers. |
+| `judge_temperature` | float | `0.0` | Sampling temperature for judge LLM calls. Use 0.0 for deterministic scoring. |
+| `dataset_dir` | string | `"data/eval"` | Directory containing evaluation dataset JSONL files. |
+| `results_dir` | string | `"data/eval/results"` | Directory where evaluation result JSON files are written. |
+| `mlflow_experiment` | string | `"wiki-rag-evaluation"` | MLFlow experiment name for tracking evaluation runs. |
+| `mlflow_tracking_uri` | string | `"http://localhost:5000"` | MLFlow tracking server URI. |
+
+### Example Configuration
+
+```yaml
+evaluation:
+  judge_provider: "ollama"
+  judge_model: "mistral"
+  judge_temperature: 0.0
+  dataset_dir: "data/eval"
+  results_dir: "data/eval/results"
+  mlflow_experiment: "wiki-rag-evaluation"
+  mlflow_tracking_uri: "http://localhost:5000"
+```
+
+### When to Run Evaluations
+
+**After changing retrieval settings**:
+- Compare recall and MRR before and after tuning hybrid weights, top_k, or distance thresholds.
+
+**After switching LLM models**:
+- Verify that faithfulness, relevance, and coherence scores remain acceptable.
+
+**After indexing new content**:
+- Ensure retrieval metrics are not degraded by the expanded corpus.
+
+### CLI Usage
+
+```bash
+# Full evaluation with default settings
+python main.py eval squid-game
+
+# Retrieval-only, hybrid mode, write results to a specific path
+python main.py eval squid-game --mode retrieval --pipeline-mode hybrid --output results/run1.json
+
+# Skip MLFlow logging
+python main.py eval squid-game --no-mlflow
+```
+
+---
+
+## Per-Wiki Configuration Overrides
+
+Per-wiki overrides allow individual wikis to diverge from the global configuration without duplicating the entire `model_config.yaml`. This is useful when different wikis benefit from different retrieval strategies, hybrid weights, or query expansion settings.
+
+### Configuration Key
+
+Overrides are specified under the `wikis:` top-level key in `config/model_config.yaml`. Keys are wiki_id slugs, and each value is a dict that deep-merges onto the global configuration.
+
+### Deep Merge Behaviour
+
+- **Override wins**: If a key exists in both the global config and the per-wiki override, the per-wiki value takes precedence.
+- **Unset keys fall through**: Keys not present in the per-wiki override inherit their values from the global defaults.
+
+A wiki only needs to specify the settings it wants to change. Everything else propagates from the global config automatically.
+
+### Example: squid-game
+
+The squid-game wiki has many proper nouns (character names, episode titles) that benefit from BM25-heavy hybrid retrieval and query expansion, but does not need reranking:
+
+```yaml
+wikis:
+  squid-game:
+    retrieval:
+      mode: "hybrid"
+      top_k: 5
+      hybrid:
+        vector_weight: 0.7
+        bm25_weight: 1.3
+    advanced_retrieval:
+      query_transformation:
+        enabled: true
+        mode: "expand"
+        expansion_count: 3
+      reranking:
+        enabled: false
+```
+
+In this example:
+- `retrieval.mode` is overridden to `"hybrid"` for squid-game, even if the global default is `"vector"`.
+- `hybrid.bm25_weight` is increased to 1.3 to prioritize keyword matching for proper nouns.
+- `hybrid.vector_weight` is decreased to 0.7 to complement the BM25 boost.
+- Query expansion is enabled with 3 paraphrases to capture alternative phrasings.
+- Reranking is explicitly disabled, even if enabled globally.
+
+All other settings (LLM provider, chunking, vector store, etc.) fall through from the global config.
+
+### Overridable Keys
+
+Any key from the global `model_config.yaml` can be overridden, including:
+
+- `retrieval` (mode, top_k, max_distance, hybrid weights)
+- `advanced_retrieval` (query transformation, reranking)
+- `llm` (provider, model, temperature for per-wiki LLM selection)
+- `vector_store` (embedding provider, distance metric -- requires re-indexing)
+- `chunking` (chunk size, overlap -- requires re-indexing)
+- `knowledge` (summaries, backlinks)
+- `feedback_loop` (recording, concept extraction)
+- `adaptive` (routing, agent settings)
+- `evaluation` (judge settings, MLFlow)
+
+---
+
 ## demo_wikis.yaml
 
 Path: `config/demo_wikis.yaml`

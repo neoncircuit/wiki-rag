@@ -5,14 +5,13 @@ build a backlink graph for knowledge extraction.
 """
 
 import re
-from typing import List, Set, Tuple
 
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
-def extract_backlinks(wikitext: str, source_page: str) -> List[str]:
+def extract_backlinks(wikitext: str, source_page: str) -> list[str]:
     """Extract all wikilinks from wikitext.
 
     Parses MediaWiki wikilink syntax:
@@ -113,8 +112,4 @@ def is_valid_link(link: str) -> bool:
     ]
 
     lower_link = link.lower()
-    for prefix in excluded_prefixes:
-        if lower_link.startswith(prefix.lower()):
-            return False
-
-    return True
+    return all(not lower_link.startswith(prefix.lower()) for prefix in excluded_prefixes)

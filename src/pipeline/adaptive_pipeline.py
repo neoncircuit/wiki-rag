@@ -5,7 +5,7 @@ SIMPLE queries go directly to the LLM, MEDIUM queries use standard
 RAG, and COMPLEX queries are handled by the multi-step retrieval agent.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from src.indexing.vector_store import VectorStore
 from src.llm.base import BaseLLM
@@ -41,7 +41,7 @@ class AdaptiveRAGPipeline:
         llm: BaseLLM,
         vector_store: VectorStore,
         rag_pipeline: RAGPipeline,
-        agent: Optional[RetrievalAgent] = None,
+        agent: RetrievalAgent | None = None,
         max_agent_iterations: int = 5,
         default_top_k: int = 5,
     ) -> None:
@@ -56,17 +56,18 @@ class AdaptiveRAGPipeline:
 
         logger.info(
             "AdaptiveRAGPipeline initialised (agent=%s, max_iterations=%d)",
-            "provided" if agent else "lazy", max_agent_iterations,
+            "provided" if agent else "lazy",
+            max_agent_iterations,
         )
 
     def query(
         self,
         wiki_id: str,
         question: str,
-        top_k: Optional[int] = None,
+        top_k: int | None = None,
         max_tokens: int = 1024,
         temperature: float = 0.3,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Route a query to the optimal retrieval strategy.
 
         Classifies the query, selects the appropriate handler, and
@@ -94,24 +95,36 @@ class AdaptiveRAGPipeline:
 
         logger.info(
             "Adaptive routing: %s -> %s for '%s'",
-            complexity.value, strategy, question[:60],
+            complexity.value,
+            strategy,
+            question[:60],
         )
 
         if strategy == "llm_only":
             result = self._handle_simple(question, max_tokens, temperature)
         elif strategy == "rag":
             result = self._rag_pipeline.query(
-                wiki_id, question, top_k=k,
-                max_tokens=max_tokens, temperature=temperature,
+                wiki_id,
+                question,
+                top_k=k,
+                max_tokens=max_tokens,
+                temperature=temperature,
             )
         elif strategy == "agent":
             result = self._handle_agent(
-                wiki_id, question, k, max_tokens, temperature,
+                wiki_id,
+                question,
+                k,
+                max_tokens,
+                temperature,
             )
         else:
             result = self._rag_pipeline.query(
-                wiki_id, question, top_k=k,
-                max_tokens=max_tokens, temperature=temperature,
+                wiki_id,
+                question,
+                top_k=k,
+                max_tokens=max_tokens,
+                temperature=temperature,
             )
 
         result["routing_decision"] = f"{complexity.value} -> {strategy}"
@@ -160,7 +173,7 @@ class AdaptiveRAGPipeline:
         question: str,
         max_tokens: int,
         temperature: float,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Handle a SIMPLE query with LLM-only generation.
 
         Args:
@@ -172,8 +185,7 @@ class AdaptiveRAGPipeline:
             A result dict with ``answer``, ``sources``, and ``usage``.
         """
         system_prompt = (
-            "You are a helpful assistant. Answer the question directly "
-            "and concisely. If you are unsure, say so."
+            "You are a helpful assistant. Answer the question directly and concisely. If you are unsure, say so."
         )
 
         try:
@@ -202,7 +214,7 @@ class AdaptiveRAGPipeline:
         top_k: int,
         max_tokens: int,
         temperature: float,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Handle a COMPLEX query with the retrieval agent.
 
         Falls back to RAG if the agent is not available.
@@ -223,6 +235,9 @@ class AdaptiveRAGPipeline:
         except Exception as exc:
             logger.warning("Agent execution failed, falling back to RAG: %s", exc)
             return self._rag_pipeline.query(
-                wiki_id, question, top_k=top_k,
-                max_tokens=max_tokens, temperature=temperature,
+                wiki_id,
+                question,
+                top_k=top_k,
+                max_tokens=max_tokens,
+                temperature=temperature,
             )

@@ -27,7 +27,7 @@ pip install --upgrade pip
 pip install -r "$REQUIREMENTS"
 
 echo "Creating data directories ..."
-mkdir -p "$PROJECT_ROOT/data/cache" "$PROJECT_ROOT/data/chroma" "$PROJECT_ROOT/data/logs" "$PROJECT_ROOT/data/bm25" "$PROJECT_ROOT/data/feedback"
+mkdir -p "$PROJECT_ROOT/data/cache" "$PROJECT_ROOT/data/chroma" "$PROJECT_ROOT/data/logs" "$PROJECT_ROOT/data/bm25" "$PROJECT_ROOT/data/feedback" "$PROJECT_ROOT/data/eval" "$PROJECT_ROOT/data/eval/results"
 
 if [ ! -f "$PROJECT_ROOT/.env" ] && [ -f "$PROJECT_ROOT/.env.example" ]; then
     cp "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/.env"

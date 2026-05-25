@@ -1,7 +1,7 @@
 """Claude (Anthropic) LLM client implementation."""
 
 import os
-from typing import Any, Dict, Optional
+from typing import Any
 
 import anthropic
 
@@ -33,7 +33,7 @@ class ClaudeClient(BaseLLM):
         model: str = _DEFAULT_MODEL,
         max_tokens: int = _DEFAULT_MAX_TOKENS,
         temperature: float = _DEFAULT_TEMPERATURE,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
     ) -> None:
         self._model = model
         self._max_tokens = max_tokens
@@ -52,7 +52,7 @@ class ClaudeClient(BaseLLM):
     def generate(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         max_tokens: int = _DEFAULT_MAX_TOKENS,
         temperature: float = _DEFAULT_TEMPERATURE,
         **kwargs: Any,
@@ -73,7 +73,7 @@ class ClaudeClient(BaseLLM):
             LLMError: On API failure.
         """
         try:
-            kwargs_params: Dict[str, Any] = {
+            kwargs_params: dict[str, Any] = {
                 "model": self._model,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
@@ -104,11 +104,11 @@ class ClaudeClient(BaseLLM):
     def generate_with_sources(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         max_tokens: int = _DEFAULT_MAX_TOKENS,
         temperature: float = _DEFAULT_TEMPERATURE,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Generate a response and return it with usage metadata.
 
         Args:
@@ -123,7 +123,7 @@ class ClaudeClient(BaseLLM):
             token counts).
         """
         try:
-            kwargs_params: Dict[str, Any] = {
+            kwargs_params: dict[str, Any] = {
                 "model": self._model,
                 "max_tokens": max_tokens,
                 "temperature": temperature,

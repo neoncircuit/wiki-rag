@@ -2,16 +2,10 @@
 
 import pytest
 
+from src.ingestion.ingestor import Ingestor
 from src.ingestion.preprocessor import (
     preprocess_wikitext,
-    _resolve_wikilinks,
-    _clean_headings,
-    _clean_lists,
-    _clean_external_links,
-    _clean_magic_words,
-    _normalise_whitespace,
 )
-from src.ingestion.ingestor import Ingestor
 from src.utils.token_counter import count_tokens
 
 
@@ -44,7 +38,7 @@ class TestWikitextPreprocessing:
         assert "More text." in result
 
     def test_removes_ref_tags(self):
-        text = "A claim.<ref name=\"cite1\">Source</ref>Another claim."
+        text = 'A claim.<ref name="cite1">Source</ref>Another claim.'
         result = preprocess_wikitext(text)
         assert "<ref" not in result
         assert "A claim." in result

@@ -223,7 +223,9 @@ class TestRelatedPages:
 class TestPageMetadata:
     def test_get_existing_metadata(self, kg):
         kg.upsert_backlinks(
-            "w", "Dragon claws", ["Combat"],
+            "w",
+            "Dragon claws",
+            ["Combat"],
             page_url="https://example.com/wiki/Dragon_claws",
             page_id=123,
             chunk_count=5,

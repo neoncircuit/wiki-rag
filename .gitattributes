@@ -6,9 +6,11 @@
 *.sh text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
+*.toml text eol=lf
 *.md text eol=lf
 *.txt text eol=lf
 *.json text eol=lf
+*.ini text eol=lf
 
 # Binary files
 *.gguf binary
@@ -16,3 +18,4 @@
 *.png binary
 *.jpg binary
 *.jpeg binary
+*.pdf binary

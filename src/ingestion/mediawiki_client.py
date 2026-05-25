@@ -6,15 +6,15 @@ and paginates through ``continue`` tokens.  All requests go through
 the project :class:`~src.utils.rate_limiter.RateLimiter`.
 """
 
-import re
-from typing import Any, Dict, Generator, List, Optional
+from collections.abc import Generator
+from typing import Any
 from urllib.parse import urljoin
 
 import requests
 
 from src.handlers.error_handler import (
-    WikiRagError,
     ErrorCategory,
+    WikiRagError,
     retry_with_backoff,
 )
 from src.utils.cache import DiskCache
@@ -50,8 +50,8 @@ class MediaWikiClient:
     def __init__(
         self,
         base_url: str,
-        rate_limiter: Optional[RateLimiter] = None,
-        cache: Optional[DiskCache] = None,
+        rate_limiter: RateLimiter | None = None,
+        cache: DiskCache | None = None,
         timeout: int = _DEFAULT_TIMEOUT,
         max_retries: int = _DEFAULT_MAX_RETRIES,
         retry_backoff: float = _DEFAULT_RETRY_BACKOFF,
@@ -100,7 +100,7 @@ class MediaWikiClient:
         return f"{self._base_url}/w/api.php"
 
     @retry_with_backoff(max_retries=_DEFAULT_MAX_RETRIES, backoff_factor=_DEFAULT_RETRY_BACKOFF)
-    def _api_get(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    def _api_get(self, params: dict[str, Any]) -> dict[str, Any]:
         """Execute a GET request against the MediaWiki API.
 
         Args:
@@ -152,7 +152,7 @@ class MediaWikiClient:
         Yields:
             Page title strings.
         """
-        params: Dict[str, Any] = {
+        params: dict[str, Any] = {
             "action": "query",
             "list": "allpages",
             "apnamespace": namespace,
@@ -183,7 +183,7 @@ class MediaWikiClient:
 
         logger.info("Finished fetching page titles: %d total (namespace=%d)", total_yielded, namespace)
 
-    def fetch_page_content(self, title: str) -> Optional[Dict[str, Any]]:
+    def fetch_page_content(self, title: str) -> dict[str, Any] | None:
         """Fetch the parsed content and metadata for a single page.
 
         Args:
@@ -193,7 +193,7 @@ class MediaWikiClient:
             A dict with keys ``title``, ``url``, ``wikitext``, and
             ``html``, or ``None`` if the page does not exist.
         """
-        params: Dict[str, Any] = {
+        params: dict[str, Any] = {
             "action": "parse",
             "page": title,
             "prop": "wikitext|displaytitle|links",
@@ -225,7 +225,7 @@ class MediaWikiClient:
             "page_id": parse.get("pageid"),
         }
 
-    def fetch_pages_batch(self, titles: List[str]) -> List[Dict[str, Any]]:
+    def fetch_pages_batch(self, titles: list[str]) -> list[dict[str, Any]]:
         """Fetch content for multiple pages in a single API call.
 
         Args:
@@ -235,9 +235,9 @@ class MediaWikiClient:
             List of page content dicts (same shape as
             :meth:`fetch_page_content`).
         """
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
 
-        params: Dict[str, Any] = {
+        params: dict[str, Any] = {
             "action": "query",
             "prop": "revisions",
             "rvprop": "content",
@@ -262,11 +262,13 @@ class MediaWikiClient:
             if not wikitext or len(wikitext.strip()) < _MIN_PAGE_LENGTH:
                 continue
 
-            results.append({
-                "title": title,
-                "url": urljoin(self._base_url, f"/wiki/{title.replace(' ', '_')}"),
-                "wikitext": wikitext,
-                "page_id": page_id,
-            })
+            results.append(
+                {
+                    "title": title,
+                    "url": urljoin(self._base_url, f"/wiki/{title.replace(' ', '_')}"),
+                    "wikitext": wikitext,
+                    "page_id": page_id,
+                }
+            )
 
         return results

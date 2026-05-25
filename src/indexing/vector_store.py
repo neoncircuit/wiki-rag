@@ -5,13 +5,13 @@ The interface is designed to be swappable to Qdrant or other vector
 databases in the future.
 """
 
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 import chromadb
 import yaml
-from pathlib import Path
 
-from src.handlers.error_handler import WikiRagError, ErrorCategory
+from src.handlers.error_handler import ErrorCategory, WikiRagError
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -29,7 +29,7 @@ def _load_vector_store_config() -> dict:
         Dict with ``provider`` and ``persist_directory``.
     """
     try:
-        with open(_MODEL_CONFIG_PATH, "r", encoding="utf-8") as f:
+        with open(_MODEL_CONFIG_PATH, encoding="utf-8") as f:
             config = yaml.safe_load(f)
         return config.get("vector_store", {})
     except (FileNotFoundError, yaml.YAMLError):
@@ -47,8 +47,8 @@ class VectorStore:
 
     def __init__(
         self,
-        persist_directory: Optional[str] = None,
-        embedding_function: Optional[Any] = None,
+        persist_directory: str | None = None,
+        embedding_function: Any | None = None,
     ) -> None:
         config = _load_vector_store_config()
         self._persist_dir = persist_directory or config.get("persist_directory", _DEFAULT_PERSIST_DIR)
@@ -75,7 +75,8 @@ class VectorStore:
 
         logger.info(
             "VectorStore initialised (persist=%s, distance=%s)",
-            self._persist_dir, self._distance_metric,
+            self._persist_dir,
+            self._distance_metric,
         )
 
     def _collection_name(self, wiki_id: str, collection_name: str = None) -> str:
@@ -106,7 +107,7 @@ class VectorStore:
     def upsert_chunks(
         self,
         wiki_id: str,
-        chunks: List[Dict[str, Any]],
+        chunks: list[dict[str, Any]],
         collection_name: str = None,
     ) -> int:
         """Insert or update chunks in a wiki's collection.
@@ -196,7 +197,7 @@ class VectorStore:
         query_text: str,
         top_k: int = 5,
         collection_name: str = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Search a wiki's collection for chunks similar to *query_text*.
 
         Args:
@@ -220,11 +221,11 @@ class VectorStore:
                 name=collection_name,
                 embedding_function=self._embedding_function,
             )
-        except Exception:
+        except Exception as exc:
             raise WikiRagError(
                 f"Collection '{collection_name}' does not exist. Has wiki '{wiki_id}' been indexed?",
                 category=ErrorCategory.VALIDATION,
-            )
+            ) from exc
 
         results = collection.query(
             query_texts=[query_text],
@@ -232,17 +233,19 @@ class VectorStore:
             include=["documents", "metadatas", "distances"],
         )
 
-        output: List[Dict[str, Any]] = []
+        output: list[dict[str, Any]] = []
         docs = results.get("documents", [[]])[0]
         metas = results.get("metadatas", [[]])[0]
         dists = results.get("distances", [[]])[0]
 
-        for doc, meta, dist in zip(docs, metas, dists):
-            output.append({
-                "text": doc,
-                "metadata": meta,
-                "distance": dist,
-            })
+        for doc, meta, dist in zip(docs, metas, dists, strict=True):
+            output.append(
+                {
+                    "text": doc,
+                    "metadata": meta,
+                    "distance": dist,
+                }
+            )
 
         logger.debug("Query '%s' returned %d results from '%s'", query_text, len(output), collection_name)
         return output
@@ -269,7 +272,7 @@ class VectorStore:
             logger.debug("Collection '%s' does not exist, nothing to delete.", collection_name)
             return False
 
-    def get_collection(self, wiki_id: str, collection_name: str = None) -> Optional[Dict[str, Any]]:
+    def get_collection(self, wiki_id: str, collection_name: str = None) -> dict[str, Any] | None:
         """Retrieve metadata about a wiki's collection.
 
         Args:
@@ -294,3 +297,33 @@ class VectorStore:
             }
         except Exception:
             return None
+
+    def get_all_chunks(self, wiki_id: str, collection_name: str = None) -> list[dict[str, Any]]:
+        """Extract all chunks from a wiki's collection for re-indexing.
+
+        Args:
+            wiki_id: The wiki slug.
+            collection_name: Optional custom collection name. If provided,
+                this is used instead of the sanitised wiki ID.
+
+        Returns:
+            A list of chunk dicts with ``text`` and ``metadata`` keys.
+            Returns an empty list if the collection does not exist.
+        """
+        collection_name = self._collection_name(wiki_id, collection_name)
+
+        try:
+            collection = self._client.get_collection(
+                name=collection_name,
+                embedding_function=self._embedding_function,
+            )
+        except Exception:
+            logger.debug("Collection '%s' does not exist.", collection_name)
+            return []
+
+        result = collection.get(include=["documents", "metadatas"])
+        chunks: list[dict[str, Any]] = []
+        for doc, meta in zip(result.get("documents", []), result.get("metadatas", []), strict=True):
+            chunks.append({"text": doc, "metadata": meta or {}})
+        logger.info("Extracted %d chunks from '%s'", len(chunks), collection_name)
+        return chunks

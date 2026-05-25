@@ -2,8 +2,6 @@
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from src.retrieval.query_transformer import QueryTransformer
 
 

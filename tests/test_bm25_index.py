@@ -1,7 +1,5 @@
 """Tests for BM25 index build, persist, load, and search."""
 
-import json
-import os
 import tempfile
 from pathlib import Path
 

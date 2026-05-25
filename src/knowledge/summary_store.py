@@ -4,7 +4,7 @@ Stores summaries in a dedicated ChromaDB collection for
 two-stage retrieval: page summaries first, then detailed chunks.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.indexing.vector_store import VectorStore
 from src.utils.logger import get_logger
@@ -42,7 +42,7 @@ class SummaryStore:
     def upsert_summaries(
         self,
         wiki_id: str,
-        summaries: List[Dict[str, str]],
+        summaries: list[dict[str, str]],
     ) -> int:
         """Store or update page summaries in the wiki's summary collection.
 
@@ -72,15 +72,17 @@ class SummaryStore:
                 logger.warning("Skipping summary with missing title or text")
                 continue
 
-            chunks.append({
-                "text": summary_text,
-                "metadata": {
-                    "wiki_id": wiki_id,
-                    "page_title": title,
-                    "page_type": "summary",
-                    **metadata,
-                },
-            })
+            chunks.append(
+                {
+                    "text": summary_text,
+                    "metadata": {
+                        "wiki_id": wiki_id,
+                        "page_title": title,
+                        "page_type": "summary",
+                        **metadata,
+                    },
+                }
+            )
 
         if not chunks:
             logger.warning("No valid summaries to upsert")
@@ -97,7 +99,7 @@ class SummaryStore:
         wiki_id: str,
         query: str,
         top_k: int = 5,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Search page summaries for a query.
 
         Args:

@@ -5,7 +5,7 @@ interface so the RAG pipeline can swap providers without modification.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 class BaseLLM(ABC):
@@ -15,7 +15,7 @@ class BaseLLM(ABC):
     def generate(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         max_tokens: int = 1024,
         temperature: float = 0.3,
         **kwargs: Any,
@@ -41,11 +41,11 @@ class BaseLLM(ABC):
     def generate_with_sources(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         max_tokens: int = 1024,
         temperature: float = 0.3,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Generate a completion and return structured metadata.
 
         Args:
@@ -65,7 +65,7 @@ class BaseLLM(ABC):
 class LLMError(Exception):
     """Raised when an LLM provider API call fails."""
 
-    def __init__(self, message: str, provider: str = "", status_code: Optional[int] = None) -> None:
+    def __init__(self, message: str, provider: str = "", status_code: int | None = None) -> None:
         self.provider = provider
         self.status_code = status_code
         super().__init__(message)

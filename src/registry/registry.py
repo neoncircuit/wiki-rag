@@ -6,13 +6,13 @@ process restarts.
 """
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import yaml
 
-from src.handlers.error_handler import WikiRagError, ErrorCategory, handle_error
+from src.handlers.error_handler import ErrorCategory, WikiRagError, handle_error
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -78,7 +78,7 @@ class WikiRegistry:
     def __init__(self, registry_path: Path = _DEFAULT_REGISTRY_PATH) -> None:
         self._registry_path = Path(registry_path)
         self._registry_path.parent.mkdir(parents=True, exist_ok=True)
-        self._wikis: Dict[str, Dict[str, Any]] = {}
+        self._wikis: dict[str, dict[str, Any]] = {}
         self._load()
 
     @handle_error(message="Failed to load registry from disk", reraise=True)
@@ -92,7 +92,7 @@ class WikiRegistry:
             self._save()
             return
 
-        with open(self._registry_path, "r", encoding="utf-8") as f:
+        with open(self._registry_path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
 
         if data and isinstance(data, dict):
@@ -107,7 +107,7 @@ class WikiRegistry:
             yaml.dump(self._wikis, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
         logger.debug("Registry saved to %s", self._registry_path)
 
-    def register(self, wiki_id: str, name: str, base_url: str) -> Dict[str, Any]:
+    def register(self, wiki_id: str, name: str, base_url: str) -> dict[str, Any]:
         """Register a new wiki.
 
         Args:
@@ -131,7 +131,7 @@ class WikiRegistry:
                 category=ErrorCategory.VALIDATION,
             )
 
-        entry: Dict[str, Any] = {
+        entry: dict[str, Any] = {
             "id": wiki_id,
             "name": name.strip(),
             "base_url": base_url.rstrip("/"),
@@ -144,7 +144,7 @@ class WikiRegistry:
         logger.info("Registered wiki: %s (%s)", wiki_id, name)
         return entry
 
-    def get_wiki(self, wiki_id: str) -> Optional[Dict[str, Any]]:
+    def get_wiki(self, wiki_id: str) -> dict[str, Any] | None:
         """Retrieve a single wiki entry by ID.
 
         Args:
@@ -155,7 +155,7 @@ class WikiRegistry:
         """
         return self._wikis.get(wiki_id)
 
-    def list_wikis(self) -> List[Dict[str, Any]]:
+    def list_wikis(self) -> list[dict[str, Any]]:
         """Return all registered wiki entries.
 
         Returns:
@@ -163,7 +163,7 @@ class WikiRegistry:
         """
         return list(self._wikis.values())
 
-    def update_status(self, wiki_id: str, status: str, last_indexed: Optional[datetime] = None) -> Dict[str, Any]:
+    def update_status(self, wiki_id: str, status: str, last_indexed: datetime | None = None) -> dict[str, Any]:
         """Update the status of a registered wiki.
 
         Args:
@@ -195,13 +195,13 @@ class WikiRegistry:
         if last_indexed is not None:
             self._wikis[wiki_id]["last_indexed"] = last_indexed.isoformat()
         elif status == "indexed":
-            self._wikis[wiki_id]["last_indexed"] = datetime.now(timezone.utc).isoformat()
+            self._wikis[wiki_id]["last_indexed"] = datetime.now(UTC).isoformat()
 
         self._save()
         logger.info("Wiki '%s' status updated to '%s'", wiki_id, status)
         return self._wikis[wiki_id]
 
-    def remove_wiki(self, wiki_id: str) -> Dict[str, Any]:
+    def remove_wiki(self, wiki_id: str) -> dict[str, Any]:
         """Remove a wiki from the registry.
 
         Args:

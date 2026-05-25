@@ -1,7 +1,5 @@
 """Tests for backlink extraction from MediaWiki wikitext."""
 
-import pytest
-
 from src.knowledge.backlink_extractor import extract_backlinks, extract_link_target, is_valid_link
 
 

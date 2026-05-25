@@ -60,3 +60,37 @@ adaptive:
     classification_temperature: 0.0
   agent:
     max_iterations: 5
+
+evaluation:
+  judge_provider: "ollama"
+  judge_model: "mistral"
+  judge_temperature: 0.0
+  dataset_dir: "data/eval"
+  results_dir: "data/eval/results"
+  mlflow_experiment: "wiki-rag-evaluation"
+  mlflow_tracking_uri: "http://localhost:5000"
+
+# Per-wiki configuration overrides.
+# Keys are wiki_id slugs.  Each value is a dict that overrides any
+# top-level section.  Missing keys fall through to global defaults.
+wikis:
+  squid-game:
+    retrieval:
+      mode: "hybrid"
+      hybrid:
+        fetch_multiplier: 3
+        rrf_k: 60
+        vector_weight: 0.0
+        bm25_weight: 1.0
+    advanced_retrieval:
+      query_transformation:
+        enabled: true
+        mode: "expand"
+        expansion_count: 3
+      reranking:
+        enabled: false
+        mode: "llm"
+        top_k_after_rerank: 5
+#   runescape:
+#     ingestion:
+#       api_endpoint: "/w/api.php"

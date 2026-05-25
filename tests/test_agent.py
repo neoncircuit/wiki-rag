@@ -1,7 +1,6 @@
 """Tests for the retrieval agent."""
 
-from typing import Any, Dict
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -89,7 +88,7 @@ class TestParseToolCall:
         assert result["tool"] == "search"
 
     def test_parse_multiline_response(self):
-        response = "Let me think about that...\n\nsearch(query=\"dragon claws\")"
+        response = 'Let me think about that...\n\nsearch(query="dragon claws")'
         result = RetrievalAgent._parse_tool_call(response)
         assert result is not None
         assert result["tool"] == "search"
@@ -140,9 +139,7 @@ class TestAgentExecution:
 
         mock_llm.generate.__doc__ = "generate method"
 
-        short_agent._compose_fallback_answer = MagicMock(
-            return_value="Fallback answer from collected context."
-        )
+        short_agent._compose_fallback_answer = MagicMock(return_value="Fallback answer from collected context.")
 
         result = short_agent.run("test-wiki", "Complex question")
 
@@ -165,9 +162,7 @@ class TestAgentExecution:
             "Also not a tool call.",
         ]
 
-        agent._compose_fallback_answer = MagicMock(
-            return_value="Fallback from vector retrieval."
-        )
+        agent._compose_fallback_answer = MagicMock(return_value="Fallback from vector retrieval.")
 
         result = agent.run("test-wiki", "Some question")
 

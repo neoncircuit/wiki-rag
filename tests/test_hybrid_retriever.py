@@ -1,9 +1,7 @@
 """Tests for hybrid retriever combining vector and BM25 search."""
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-import pytest
+from unittest.mock import MagicMock
 
 from src.retrieval.bm25_index import BM25Index
 from src.retrieval.hybrid_retriever import HybridRetriever
@@ -45,8 +43,7 @@ class TestHybridRetriever:
 
         vector_store = MagicMock()
         vector_store.query.return_value = [
-            {"text": f"v{i}", "metadata": {"page_title": "P", "chunk_index": i}, "distance": 0.1 * i}
-            for i in range(20)
+            {"text": f"v{i}", "metadata": {"page_title": "P", "chunk_index": i}, "distance": 0.1 * i} for i in range(20)
         ]
 
         bm25 = BM25Index(data_dir=temp_dir)

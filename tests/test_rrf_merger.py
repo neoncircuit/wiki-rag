@@ -1,8 +1,6 @@
 """Tests for Reciprocal Rank Fusion merger."""
 
-import pytest
-
-from src.retrieval.rrf_merger import reciprocal_rank_fusion, _make_doc_id
+from src.retrieval.rrf_merger import _make_doc_id, reciprocal_rank_fusion
 
 
 class TestMakeDocId:

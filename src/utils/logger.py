@@ -7,7 +7,6 @@ console handler if the config file is missing or malformed.
 import logging
 import logging.config
 from pathlib import Path
-from typing import Optional
 
 import yaml
 
@@ -15,7 +14,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 _LOG_CONFIG_PATH = _PROJECT_ROOT / "config" / "logging_config.yaml"
 
 
-def setup_logging(config_path: Optional[Path] = None) -> None:
+def setup_logging(config_path: Path | None = None) -> None:
     """Configure the root logger using a YAML config file.
 
     Args:
@@ -27,7 +26,7 @@ def setup_logging(config_path: Optional[Path] = None) -> None:
 
     if config_path.exists():
         try:
-            with open(config_path, "r", encoding="utf-8") as f:
+            with open(config_path, encoding="utf-8") as f:
                 config = yaml.safe_load(f)
             logging.config.dictConfig(config)
             return

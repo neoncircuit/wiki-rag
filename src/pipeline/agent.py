@@ -6,7 +6,7 @@ final answer.  Falls back to vector-only retrieval on parse failure.
 """
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.llm.base import BaseLLM
 from src.utils.logger import get_logger
@@ -26,7 +26,7 @@ _SYSTEM_PROMPT = (
     "given the provided context. Returns a concise summary.\n"
     "4. finish(answer: str) - Provide your final answer to the user's question.\n\n"
     "To use a tool, output EXACTLY one line in this format:\n"
-    "  TOOL_NAME(arg1=\"value1\", arg2=\"value2\")\n\n"
+    '  TOOL_NAME(arg1="value1", arg2="value2")\n\n'
     "Rules:\n"
     "- Output ONLY the tool call line, nothing else.\n"
     "- Use search to find relevant pages, then lookup to get details.\n"
@@ -38,7 +38,7 @@ _SYSTEM_PROMPT = (
 )
 
 _TOOL_PATTERN = re.compile(
-    r'^(\w+)\((.*)\)$',
+    r"^(\w+)\((.*)\)$",
     re.DOTALL,
 )
 
@@ -72,7 +72,7 @@ class RetrievalAgent:
         self,
         llm: BaseLLM,
         retriever: Any,
-        knowledge_graph: Optional[Any] = None,
+        knowledge_graph: Any | None = None,
         max_iterations: int = 5,
     ) -> None:
         self._llm = llm
@@ -82,12 +82,13 @@ class RetrievalAgent:
 
         self._wiki_id: str = ""
         self._question: str = ""
-        self._collected_context: List[str] = []
-        self._tool_trace: List[Dict[str, Any]] = []
+        self._collected_context: list[str] = []
+        self._tool_trace: list[dict[str, Any]] = []
 
         logger.info(
             "RetrievalAgent initialised (max_iterations=%d, kg=%s)",
-            max_iterations, knowledge_graph is not None,
+            max_iterations,
+            knowledge_graph is not None,
         )
 
     def run(
@@ -95,7 +96,7 @@ class RetrievalAgent:
         wiki_id: str,
         question: str,
         top_k: int = 5,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Execute the agent loop to answer a question.
 
         Args:
@@ -129,11 +130,13 @@ class RetrievalAgent:
             tool_name = tool_call["tool"]
             tool_args = tool_call["args"]
 
-            self._tool_trace.append({
-                "iteration": iteration + 1,
-                "tool": tool_name,
-                "args": tool_args,
-            })
+            self._tool_trace.append(
+                {
+                    "iteration": iteration + 1,
+                    "tool": tool_name,
+                    "args": tool_args,
+                }
+            )
 
             logger.info("Agent iteration %d: %s(%s)", iteration + 1, tool_name, tool_args)
 
@@ -148,9 +151,7 @@ class RetrievalAgent:
 
             result = self._execute_tool(tool_name, tool_args, top_k)
 
-            self._collected_context.append(
-                f"[{tool_name} result]: {result}"
-            )
+            self._collected_context.append(f"[{tool_name} result]: {result}")
 
             context_summary = "\n".join(self._collected_context[-5:])
             user_message = (
@@ -172,7 +173,7 @@ class RetrievalAgent:
         self,
         user_message: str,
         iteration: int,
-    ) -> Optional[Dict[str, str]]:
+    ) -> dict[str, str] | None:
         """Request a tool call from the LLM with retry on parse failure.
 
         Args:
@@ -198,19 +199,24 @@ class RetrievalAgent:
 
                 logger.debug(
                     "Parse attempt %d/%d failed for iteration %d: %s",
-                    attempt + 1, _MAX_PARSE_RETRIES, iteration + 1,
+                    attempt + 1,
+                    _MAX_PARSE_RETRIES,
+                    iteration + 1,
                     response.strip()[:100],
                 )
             except Exception as exc:
                 logger.warning(
                     "LLM call attempt %d/%d failed in iteration %d: %s",
-                    attempt + 1, _MAX_PARSE_RETRIES, iteration + 1, exc,
+                    attempt + 1,
+                    _MAX_PARSE_RETRIES,
+                    iteration + 1,
+                    exc,
                 )
 
         return None
 
     @staticmethod
-    def _parse_tool_call(response: str) -> Optional[Dict[str, str]]:
+    def _parse_tool_call(response: str) -> dict[str, str] | None:
         """Parse a tool call from the LLM response.
 
         Expects the format ``TOOL_NAME(arg1="value1", arg2="value2")``.
@@ -230,7 +236,7 @@ class RetrievalAgent:
         target_line = ""
         for line in lines:
             line = line.strip()
-            if re.match(r'^\w+\(', line):
+            if re.match(r"^\w+\(", line):
                 target_line = line
                 break
 
@@ -244,7 +250,7 @@ class RetrievalAgent:
         tool_name = match.group(1).lower()
         args_str = match.group(2)
 
-        args: Dict[str, str] = {}
+        args: dict[str, str] = {}
         for arg_match in _ARG_PATTERN.finditer(args_str):
             args[arg_match.group(1)] = arg_match.group(2)
 
@@ -257,7 +263,7 @@ class RetrievalAgent:
     def _execute_tool(
         self,
         tool_name: str,
-        args: Dict[str, str],
+        args: dict[str, str],
         top_k: int,
     ) -> str:
         """Execute a tool call and return its result.
@@ -297,7 +303,7 @@ class RetrievalAgent:
             if not results:
                 return f"No results found for query: {query}"
 
-            parts: List[str] = []
+            parts: list[str] = []
             for i, r in enumerate(results, 1):
                 title = r.get("metadata", {}).get("page_title", "Unknown")
                 text = r.get("text", "")[:300]
@@ -325,7 +331,7 @@ class RetrievalAgent:
         try:
             results = self._retriever.retrieve(self._wiki_id, page_title, top_k=3)
             if results:
-                parts: List[str] = [f"Page: {page_title}"]
+                parts: list[str] = [f"Page: {page_title}"]
                 for r in results:
                     parts.append(r.get("text", "")[:500])
                 return "\n\n".join(parts)
@@ -355,10 +361,7 @@ class RetrievalAgent:
             return "Error: summarize requires both topic and context arguments."
 
         try:
-            prompt = (
-                f"Summarize the following information about \"{topic}\":\n\n"
-                f"{context[:2000]}"
-            )
+            prompt = f'Summarize the following information about "{topic}":\n\n{context[:2000]}'
             summary = self._llm.generate(
                 prompt=prompt,
                 system_prompt="Provide a concise, factual summary. Use bullet points if appropriate.",
@@ -393,7 +396,7 @@ class RetrievalAgent:
 
         return f"Unable to answer after {self._max_iterations} iterations. No relevant information was found."
 
-    def _fallback_vector_retrieval(self, top_k: int, iteration: int) -> Dict[str, Any]:
+    def _fallback_vector_retrieval(self, top_k: int, iteration: int) -> dict[str, Any]:
         """Fall back to direct vector retrieval when tool parsing fails.
 
         Args:
@@ -408,9 +411,7 @@ class RetrievalAgent:
         try:
             results = self._retriever.retrieve(self._wiki_id, self._question, top_k=top_k)
             if results:
-                self._collected_context.append(
-                    "\n".join(r.get("text", "")[:500] for r in results)
-                )
+                self._collected_context.append("\n".join(r.get("text", "")[:500] for r in results))
         except Exception as exc:
             logger.warning("Fallback retrieval failed: %s", exc)
 
@@ -422,14 +423,14 @@ class RetrievalAgent:
             "iterations": iteration + 1,
         }
 
-    def _build_sources(self) -> List[Dict[str, Any]]:
+    def _build_sources(self) -> list[dict[str, Any]]:
         """Build source metadata from collected tool trace.
 
         Returns:
             A list of source dicts with ``page_title`` and
             ``page_url`` keys.
         """
-        sources: List[Dict[str, Any]] = []
+        sources: list[dict[str, Any]] = []
         seen: set = set()
 
         for trace_entry in self._tool_trace:
@@ -444,9 +445,11 @@ class RetrievalAgent:
 
             if title and title not in seen:
                 seen.add(title)
-                sources.append({
-                    "page_title": title,
-                    "page_url": "",
-                })
+                sources.append(
+                    {
+                        "page_title": title,
+                        "page_url": "",
+                    }
+                )
 
         return sources

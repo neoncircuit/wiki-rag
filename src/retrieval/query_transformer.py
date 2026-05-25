@@ -4,10 +4,9 @@ Provides query expansion via LLM paraphrasing and hypothetical document
 embeddings (HyDE) to improve retrieval quality.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.llm.base import BaseLLM
-from src.retrieval.rrf_merger import reciprocal_rank_fusion
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -30,7 +29,7 @@ class QueryTransformer:
         self._llm = llm
         logger.info("QueryTransformer initialised")
 
-    def expand(self, query: str, count: int = _DEFAULT_EXPANSION_COUNT) -> List[str]:
+    def expand(self, query: str, count: int = _DEFAULT_EXPANSION_COUNT) -> list[str]:
         """Generate paraphrased queries via LLM.
 
         Asks the LLM to generate ``count`` different paraphrases
@@ -121,9 +120,9 @@ class QueryTransformer:
     def transform(
         self,
         query: str,
-        methods: Optional[List[str]] = None,
+        methods: list[str] | None = None,
         expansion_count: int = _DEFAULT_EXPANSION_COUNT,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Apply multiple transformations to a query.
 
         Args:
@@ -154,7 +153,7 @@ class QueryTransformer:
 
         return result
 
-    def _parse_paraphrases(self, response: str) -> List[str]:
+    def _parse_paraphrases(self, response: str) -> list[str]:
         """Parse paraphrased queries from LLM response.
 
         Handles various formats:
@@ -176,7 +175,7 @@ class QueryTransformer:
 
             for prefix in ["1.", "2.", "3.", "4.", "5.", "*", "-"]:
                 if cleaned.startswith(prefix):
-                    cleaned = cleaned[len(prefix):].strip()
+                    cleaned = cleaned[len(prefix) :].strip()
                     break
 
             if cleaned and cleaned not in paraphrases:

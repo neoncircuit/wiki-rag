@@ -4,7 +4,7 @@ Connects to a locally running Ollama instance via its HTTP API.
 No API key required -- Ollama serves on ``localhost:11434`` by default.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import requests
 
@@ -50,8 +50,7 @@ class OllamaClient(BaseLLM):
 
         if not self._check_connection():
             raise LLMError(
-                f"Cannot connect to Ollama at {self._base_url}. "
-                f"Ensure Ollama is running (e.g. `ollama serve`).",
+                f"Cannot connect to Ollama at {self._base_url}. Ensure Ollama is running (e.g. `ollama serve`).",
                 provider="ollama",
             )
 
@@ -59,14 +58,15 @@ class OllamaClient(BaseLLM):
         model_names = [m["name"] for m in available]
         if not any(model in m for m in model_names):
             raise LLMError(
-                f"Model '{model}' not found in Ollama. Available: {model_names}. "
-                f"Pull it with: ollama pull {model}",
+                f"Model '{model}' not found in Ollama. Available: {model_names}. Pull it with: ollama pull {model}",
                 provider="ollama",
             )
 
         logger.info(
             "OllamaClient initialised (model=%s, url=%s, num_ctx=%d)",
-            model, self._base_url, self._num_ctx,
+            model,
+            self._base_url,
+            self._num_ctx,
         )
 
     def _check_connection(self) -> bool:
@@ -81,7 +81,7 @@ class OllamaClient(BaseLLM):
         except requests.RequestException:
             return False
 
-    def _list_models(self) -> List[Dict[str, Any]]:
+    def _list_models(self) -> list[dict[str, Any]]:
         """List locally available Ollama models.
 
         Returns:
@@ -102,7 +102,7 @@ class OllamaClient(BaseLLM):
         max_tokens: int = 1024,
         temperature: float = 0.3,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Build the Ollama options payload.
 
         Args:
@@ -113,7 +113,7 @@ class OllamaClient(BaseLLM):
         Returns:
             Options dict ready for the Ollama API.
         """
-        options: Dict[str, Any] = {
+        options: dict[str, Any] = {
             "num_predict": max_tokens,
             "temperature": temperature,
             "num_ctx": self._num_ctx,
@@ -125,7 +125,7 @@ class OllamaClient(BaseLLM):
     def generate(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         max_tokens: int = 1024,
         temperature: float = 0.3,
         **kwargs: Any,
@@ -157,11 +157,11 @@ class OllamaClient(BaseLLM):
     def generate_with_sources(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         max_tokens: int = 1024,
         temperature: float = 0.3,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Generate a response and return it with usage metadata.
 
         Args:
@@ -175,12 +175,12 @@ class OllamaClient(BaseLLM):
             Dict with ``"response"`` (str) and ``"usage"`` (eval count
             and prompt eval count).
         """
-        messages: List[Dict[str, str]] = []
+        messages: list[dict[str, str]] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self._model,
             "messages": messages,
             "stream": False,

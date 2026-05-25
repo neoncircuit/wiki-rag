@@ -4,8 +4,6 @@ Generates dense, factual summaries of wiki pages for
 two-stage retrieval (page-level then chunk-level).
 """
 
-from typing import Dict, List
-
 from src.llm.base import BaseLLM
 from src.utils.logger import get_logger
 
@@ -56,11 +54,7 @@ class WikiSummarizer:
             "Return only the summary, with no introduction or explanation."
         )
 
-        user_prompt = (
-            f"Page title: {page_title}\n\n"
-            f"Page content:\n{page_text}\n\n"
-            f"Generate a concise summary:"
-        )
+        user_prompt = f"Page title: {page_title}\n\nPage content:\n{page_text}\n\nGenerate a concise summary:"
 
         try:
             summary = self._llm.generate(
@@ -83,9 +77,9 @@ class WikiSummarizer:
 
     def summarize_batch(
         self,
-        pages: List[Dict[str, str]],
+        pages: list[dict[str, str]],
         max_sentences: int = 5,
-    ) -> List[Dict[str, str]]:
+    ) -> list[dict[str, str]]:
         """Generate summaries for multiple pages in one batch.
 
         Args:
@@ -110,10 +104,12 @@ class WikiSummarizer:
             summary = self.summarize_page(page_title, page_text, max_sentences)
 
             if summary:
-                results.append({
-                    "title": page_title,
-                    "summary": summary,
-                })
+                results.append(
+                    {
+                        "title": page_title,
+                        "summary": summary,
+                    }
+                )
 
         logger.info("Batch summarization complete: %d/%d summaries generated", len(results), len(pages))
 

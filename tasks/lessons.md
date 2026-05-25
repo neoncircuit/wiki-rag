@@ -270,3 +270,32 @@
 ### Query Quality and Model Limitations
 - **Small local models struggle with multi-chunk synthesis.** Mistral 7B tends to blend information across retrieved chunks, producing answers that mix details from unrelated pages. Stronger models (llama3.1:8b, mistral-nemo:12b, qwen2.5:14b) or cloud LLMs (Claude) handle this better.
 - **LLM-as-a-judge evaluation is a future consideration.** Without paid API keys for a strong judge model, automated answer quality scoring is not feasible yet. Once API access is available, an evaluation pipeline that scores answers on faithfulness, relevance, and coherence would provide objective quality metrics and enable systematic comparison across retrieval modes and model choices.
+
+## Session 12 -- Evaluation Framework and Retrieval Quality Tuning
+
+### Evaluation Dataset Design
+- **Ground-truth page titles must match wiki exactly.** The wiki uses "Glass Stepping Stones" but the dataset had "Glass Bridge"; "Han Mi-nyeo" not "Han Mi Nyo"; "Season 1 (Squid Game)" not "Squid Game (season 1)". Always verify titles against the actual wiki pages before creating eval samples.
+- **Title normalization must be forgiving.** Wikis use inconsistent hyphenation and spacing ("Cho Sang-woo" vs "Cho Sang Woo"). Normalizing by lowercasing, replacing hyphens with spaces, and collapsing whitespace enables fuzzy matching without false positives. Use `unicodedata.normalize("NFC")` first to handle Unicode variants.
+- **Difficulty buckets should be balanced.** 10 simple (single-entity lookup), 8 medium (multi-entity or relationship), 10 complex (multi-hop reasoning). Complex queries start at 0.000 recall -- they require multi-step retrieval that the current single-query pipeline cannot handle.
+
+### BM25 Tokenization
+- **`query.lower().split()` leaves punctuation attached.** "game?" becomes a different token from "game". Use a regex like `re.compile(r"[a-z0-9]+")` to strip all non-alphanumeric characters. This is the single biggest BM25 fix -- scores went from all-0.000 to meaningful values.
+- **Tokenization must be identical at index and query time.** The `_tokenize()` function must be used in `build()`, `load()`, and `search()`. If index and query use different tokenizers, BM25 scores will be wrong.
+
+### Vector Retrieval with L2 Distance
+- **L2 distances for nomic-embed-text can be 200+.** The default `Retriever` max_distance of 1.5 filters out everything. When using L2 distance, set `max_distance: null` in config (disables filtering) or switch to cosine distance.
+- **HybridRetriever must propagate max_distance to its internal Retriever.** The RAGPipeline correctly resolves `max_distance=None` from config, but HybridRetriever was creating its internal Retriever with the hardcoded default (1.5). Every vector result was filtered out, making hybrid effectively BM25-only.
+- **Noisy vector results degrade hybrid fusion.** With L2 distances 200+, the vector results are essentially random. Equal-weight RRF fusion (vector_weight=1.0, bm25_weight=1.0) dilutes the BM25 signal. Setting vector_weight=0.0 (BM25-only) produced the best results for this embedding/distance combination.
+
+### Per-Wiki Config Overrides
+- **Per-wiki overrides must reach RAGPipeline.** If RAGPipeline reads config internally from file, wiki-specific settings like hybrid weights and query expansion are ignored. Adding a `config: dict | None = None` parameter lets callers pass pre-merged config.
+- **Deep merge is needed for nested overrides.** A simple `dict.update()` replaces nested dicts entirely. A recursive `_deep_merge(base, override)` preserves unset keys in nested sections (e.g., overriding `retrieval.mode` without losing `retrieval.top_k`).
+
+### LLM Reranking Limitations
+- **Small models (mistral 7B) are unreliable score parsers.** The LLM outputs passage numbers mixed with scores ("Passage 1: 7, Passage 2: 5") and the regex `re.findall(r"\d+")` extracts both. The fix: (1) strict prompt ("OUTPUT ONLY a JSON array"), (2) try embedded JSON array extraction first, (3) filter extracted numbers to valid score range (0-10).
+- **Reranking can hurt more than help with weak judges.** The LLM sometimes demotes relevant results. With mistral, disabling reranking produced better MRR than enabling it. Reranking requires a model strong enough to reliably distinguish relevance levels.
+
+### Retrieval Quality Plateau
+- **The biggest gains came from data fixes, not algorithm changes.** Fixing BM25 tokenization (0.000 -> 0.238 recall) and correcting eval dataset titles were the two largest improvements. Query expansion added a smaller but consistent boost (0.238 -> 0.298).
+- **Complex queries (multi-hop) remain at 0.000-0.125 recall.** These require the retrieval agent or adaptive pipeline to execute multiple search steps. Single-query retrieval cannot answer "Which characters survive all six games?" because the answer spans multiple pages.
+- **Vector embedding quality is the bottleneck.** The nomic-embed-text + L2 distance combination produces very high distances (200+), meaning embeddings are not well-suited for this content type. Better embeddings or cosine distance would likely improve vector retrieval significantly, but require re-indexing.
