@@ -242,3 +242,11 @@
 - [x] Squid Game retrieval eval: recall 0.298, MRR 0.393, precision 0.200 (28 samples)
 - [x] MLFlow tracking operational at http://localhost:5000
 - [x] Complex query recall improved from 0.000 to 0.125
+
+## Backlog
+
+Work deferred until a later sprint. Do not pull these items while a sprint is ACTIVE unless the human explicitly says so.
+
+- [ ] Vague-query quality: rewrite underspecified questions, honor hybrid defaults, optional conversation context
+- [ ] HTTP API for wiki ops and query
+- [ ] Full dashboard console: register, index, list, remove, chat with sources, eval, retrieval-mode controls

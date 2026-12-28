@@ -1,7 +1,11 @@
 services:
   wiki-rag:
     build: .
+    ports:
+      - "8000:8000"
     volumes:
       - ./data:/app/data
     env_file:
       - .env
+    environment:
+      FRONTEND_ORIGIN: http://localhost:3000

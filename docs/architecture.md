@@ -4,11 +4,62 @@
 
 wiki-rag is a multi-wiki RAG (Retrieval-Augmented Generation) pipeline. It registers MediaWiki-based wikis (Fandom and independent instances), ingests their content, indexes it into per-wiki vector collections, and answers natural language queries against any registered wiki using a local or cloud LLM.
 
+The repository is a monorepo. Python retrieval, ingest, evaluation, the Click CLI, and the FastAPI health API live in `apps/backend-py`. The Next.js shell lives in `apps/frontend-ts` and calls the Python HTTP API only. Runtime wiki data stays in `data/` at the repository root.
+
+## Monorepo Boot and Query Shell
+
+`make dev` and `pnpm dev` repair a missing or broken root `.venv` and Node workspace, scan for free ports, then start both apps. Preferred ports are 8000 for the backend and 3000 for the frontend. If a preferred port is busy, boot scans the next 20 ports and prints the chosen URLs. The frontend receives `NEXT_PUBLIC_API_BASE_URL` for the selected backend port.
+
+The current frontend is a placeholder shell. It requests `GET /health` and displays the result. Wiki register, index, query, and evaluation remain on the Click CLI until a later sprint adds those HTTP routes and console screens.
+
+```mermaid
+flowchart TD
+    A["make dev / pnpm dev"] --> B[scripts/ensure-deps.sh]
+    B --> C{Root .venv usable?}
+    C -->|No| D[Create or repair .venv]
+    C -->|Yes| E{Node workspace usable?}
+    D --> E
+    E -->|No| F[pnpm install]
+    E -->|Yes| G[Scan ports]
+    F --> G
+    G --> H["Backend: prefer 8000, else next free in 20"]
+    G --> I["Frontend: prefer 3000, else next free in 20"]
+    H --> J["FastAPI GET /health"]
+    I --> K["Next.js shell"]
+    K -->|"NEXT_PUBLIC_API_BASE_URL"| J
+    J --> L["data/ at repository root"]
+
+    M["CLI: python apps/backend-py/main.py"] --> N[WikiRegistry / Ingestor / RAGPipeline]
+    N --> L
+
+    style A fill:#4a9eff,color:#fff
+    style J fill:#f5a623,color:#fff
+    style K fill:#2ecc71,color:#fff
+```
+
+Developer boot:
+
+```bash
+make dev
+```
+
+Equivalent pnpm boot:
+
+```bash
+pnpm dev
+```
+
+Health check against the preferred backend port:
+
+```bash
+curl http://localhost:8000/health
+```
+
 ## High-Level Flow
 
 ```mermaid
 flowchart TD
-    A[CLI: main.py] --> B[WikiRegistry]
+    A["CLI: apps/backend-py/main.py"] --> B[WikiRegistry]
     A --> C[Ingestor]
     A --> D[RAGPipeline]
 
@@ -95,6 +146,7 @@ sequenceDiagram
 sequenceDiagram
     participant CLI
     participant Pipeline as RAGPipeline
+    participant Rewriter as QueryRewriter
     participant Transformer as QueryTransformer
     participant Retriever
     participant Hybrid as HybridRetriever
@@ -106,16 +158,26 @@ sequenceDiagram
     participant FeedbackLoop
     participant KG as KnowledgeGraph
 
-    alt Basic mode (no transformation or reranking)
-        CLI->>Pipeline: query(wiki_id, question)
-        Pipeline->>Retriever: retrieve(wiki_id, question, top_k)
-    else Query expansion enabled
-        CLI->>Pipeline: query(wiki_id, question)
+    CLI->>Pipeline: query(wiki_id, question)
+    alt Question is underspecified
+        Pipeline->>Rewriter: rewrite(question)
+        Rewriter-->>Pipeline: retrieval_query
+    end
+    Pipeline->>Retriever: retrieve(wiki_id, retrieval_query, top_k)
+    alt Question is underspecified and chunks were retrieved
+        Pipeline->>Retriever: retrieve(wiki_id, evidence titles, top_k)
+        Retriever-->>Pipeline: title-expanded chunks
+    end
+    alt Retrieval is weak
+        Pipeline->>Rewriter: rewrite(question)
+        Pipeline->>Retriever: retrieve(wiki_id, rewritten_query, top_k)
+    end
+    opt Query expansion enabled
         Pipeline->>Transformer: expand(question, count)
         Transformer-->>Pipeline: expanded_queries
-        Pipeline->>Retriever: retrieve(wiki_id, expanded_query, top_k)
-    else HyDE enabled
-        CLI->>Pipeline: query(wiki_id, question)
+        Pipeline->>Retriever: retrieve each expansion and merge with RRF
+    end
+    opt HyDE enabled
         Pipeline->>Transformer: hypothetical_document(question)
         Transformer-->>Pipeline: hyde_doc
         Pipeline->>Retriever: retrieve(wiki_id, hyde_doc, top_k)
@@ -147,10 +209,14 @@ sequenceDiagram
         Pipeline->>Pipeline: use retrieved results directly
     end
 
-    Pipeline->>Pipeline: format_context(chunks)
-    Pipeline->>Pipeline: build_prompt(question, context)
-    Pipeline->>LLM: generate_with_sources(prompt, system_prompt)
-    LLM-->>Pipeline: {response, usage}
+    alt No chunks remain
+        Pipeline-->>CLI: insufficiency answer, no generation
+    else Chunks retrieved
+        Pipeline->>Pipeline: format_context(chunks)
+        Pipeline->>Pipeline: build_prompt(question, context, evidence_quality)
+        Pipeline->>LLM: generate_with_sources(prompt, system_prompt)
+        LLM-->>Pipeline: {response, usage}
+    end
 
     opt Feedback loop enabled
         Pipeline->>FeedbackLoop: record_interaction(query, wiki_id, answer, sources)
@@ -167,60 +233,62 @@ sequenceDiagram
 
 ```mermaid
 graph TD
-    main["main.py (CLI)"] --> registry["src/registry/"]
-    main --> ingestor["src/ingestion/ingestor"]
-    main --> pipeline["src/pipeline/rag_pipeline"]
-    main --> llm_ollama["src/llm/ollama_client"]
-    main --> llm_claude["src/llm/claude_client"]
-    main --> vstore["src/indexing/vector_store"]
+    main["apps/backend-py/main.py (CLI)"] --> registry["apps/backend-py/src/registry/"]
+    main --> ingestor["apps/backend-py/src/ingestion/ingestor"]
+    main --> pipeline["apps/backend-py/src/pipeline/rag_pipeline"]
+    main --> llm_ollama["apps/backend-py/src/llm/ollama_client"]
+    main --> llm_claude["apps/backend-py/src/llm/claude_client"]
+    main --> vstore["apps/backend-py/src/indexing/vector_store"]
 
-    pipeline --> retriever["src/retrieval/retriever"]
-    pipeline --> hybrid["src/retrieval/hybrid_retriever"]
+    pipeline --> retriever["apps/backend-py/src/retrieval/retriever"]
+    pipeline --> hybrid["apps/backend-py/src/retrieval/hybrid_retriever"]
     pipeline --> vstore
-    pipeline --> llm_base["src/llm/base"]
-    pipeline --> transformer["src/retrieval/query_transformer"]
-    pipeline --> reranker["src/retrieval/reranker"]
-    pipeline --> feedback_loop_pl["src/knowledge/feedback_loop"]
-    pipeline --> classifier["src/pipeline/query_classifier"]
-    pipeline --> adaptive["src/pipeline/adaptive_pipeline"]
-    pipeline --> agent["src/pipeline/agent"]
+    pipeline --> llm_base["apps/backend-py/src/llm/base"]
+    pipeline --> transformer["apps/backend-py/src/retrieval/query_transformer"]
+    pipeline --> reranker["apps/backend-py/src/retrieval/reranker"]
+    pipeline --> feedback_loop_pl["apps/backend-py/src/knowledge/feedback_loop"]
+    pipeline --> classifier["apps/backend-py/src/pipeline/query_classifier"]
+    pipeline --> adaptive["apps/backend-py/src/pipeline/adaptive_pipeline"]
+    pipeline --> agent["apps/backend-py/src/pipeline/agent"]
+    pipeline --> edition["apps/backend-py/src/pipeline/edition_scope"]
+    pipeline --> yearscope["apps/backend-py/src/pipeline/year_scope"]
 
     retriever --> vstore
     hybrid --> retriever
-    hybrid --> bm25["src/retrieval/bm25_index"]
-    hybrid --> rrf["src/retrieval/rrf_merger"]
+    hybrid --> bm25["apps/backend-py/src/retrieval/bm25_index"]
+    hybrid --> rrf["apps/backend-py/src/retrieval/rrf_merger"]
 
     transformer --> llm_base
     reranker --> llm_base
 
-    ingestor --> mwclient["src/ingestion/mediawiki_client"]
-    ingestor --> preprocessor["src/ingestion/preprocessor"]
-    ingestor --> backlink["src/knowledge/backlink_extractor"]
+    ingestor --> mwclient["apps/backend-py/src/ingestion/mediawiki_client"]
+    ingestor --> preprocessor["apps/backend-py/src/ingestion/preprocessor"]
+    ingestor --> backlink["apps/backend-py/src/knowledge/backlink_extractor"]
     ingestor --> registry
-    ingestor --> token_counter["src/utils/token_counter"]
+    ingestor --> token_counter["apps/backend-py/src/utils/token_counter"]
 
     backlink --> logger
 
-    knowledge["src/knowledge/"]
-    knowledge --> summarizer_k["src/knowledge/summarizer"]
-    knowledge --> summary_store["src/knowledge/summary_store"]
-    knowledge --> feedback_loop["src/knowledge/feedback_loop"]
+    knowledge["apps/backend-py/src/knowledge/"]
+    knowledge --> summarizer_k["apps/backend-py/src/knowledge/summarizer"]
+    knowledge --> summary_store["apps/backend-py/src/knowledge/summary_store"]
+    knowledge --> feedback_loop["apps/backend-py/src/knowledge/feedback_loop"]
     summarizer_k --> llm_base
     summary_store --> vstore
     feedback_loop --> llm_base
-    feedback_loop --> knowledge_graph_kg["src/knowledge/knowledge_graph"]
+    feedback_loop --> knowledge_graph_kg["apps/backend-py/src/knowledge/knowledge_graph"]
 
-    mwclient --> rate_limiter["src/utils/rate_limiter"]
-    mwclient --> cache["src/utils/cache"]
+    mwclient --> rate_limiter["apps/backend-py/src/utils/rate_limiter"]
+    mwclient --> cache["apps/backend-py/src/utils/cache"]
 
-    vstore --> ollama_embed["src/indexing/ollama_embedder"]
+    vstore --> ollama_embed["apps/backend-py/src/indexing/ollama_embedder"]
 
     llm_ollama --> llm_base
     llm_claude --> llm_base
 
     subgraph Cross-cutting
-        error_handler["src/handlers/error_handler"]
-        logger["src/utils/logger"]
+        error_handler["apps/backend-py/src/handlers/error_handler"]
+        logger["apps/backend-py/src/utils/logger"]
     end
 
     style main fill:#4a9eff,color:#fff
@@ -309,7 +377,7 @@ classDiagram
 | ChromaDB built-in | `DefaultEmbeddingFunction` | `all-MiniLM-L6-v2` | No | 384 |
 | Ollama | `OllamaEmbeddingFunction` | `nomic-embed-text` | No (local) | 768 |
 
-The embedding provider is configured in `config/model_config.yaml` under `vector_store.embedding_provider`. The `VectorStore` class lazy-imports the appropriate embedding function at initialisation time.
+The embedding provider is configured in `apps/backend-py/config/model_config.yaml` under `vector_store.embedding_provider`. The `VectorStore` class lazy-imports the appropriate embedding function at initialisation time.
 
 The `OllamaEmbeddingFunction` supports optional `query_prefix` and `document_prefix` parameters (disabled by default) for models that benefit from task-specific prefix instructions (e.g. `search_query:` / `search_document:` for nomic-embed-text v1.5+).
 
@@ -319,10 +387,12 @@ The system supports hybrid retrieval that combines semantic vector search with s
 
 ### Retrieval Modes
 
-Configure the retrieval mode in `config/model_config.yaml` under `retrieval.mode`:
+Configure the retrieval mode in `apps/backend-py/config/model_config.yaml` under `retrieval.mode`:
 
-- `vector` (default): Semantic vector search only via ChromaDB
+- `vector` (global default): Semantic vector search only via ChromaDB
 - `hybrid`: Combined vector + BM25 search merged via RRF
+
+The default CLI query path honors `retrieval.mode` from the merged wiki config. A per-wiki override such as squid-game `hybrid` is used even when `--mode` is omitted or set to `naive`. `--mode hybrid` still forces hybrid retrieval.
 
 ### Hybrid Retrieval Flow
 
@@ -375,6 +445,42 @@ retrieval:
     bm25_weight: 1.0       # Weight for BM25 results
 ```
 
+### Query rewrite and weak-evidence retry
+
+Underspecified questions are rewritten for retrieval only. Questions that already name a person or title, such as `Who is Seong Gi-hun?`, keep the original wording and are not rewritten. Rewrite output that contains quotes, JSON fragments, placeholders such as `[Title of Work]`, or empty text is discarded and the original question is used. When an underspecified question matches a deterministic wiki-searchable expansion, such as `protagonist` for `main character` or `Front Man` for `masked guy`, retrieval uses those expansion terms instead of the original vague wording and skips LLM paraphrase for that pass. After retrieval, `/History` and `/Relationships` hits can promote the parent article on the same `wiki_id` when the subpage contains the expansion phrase. An underspecified question is then expanded with overlapping page titles from the same `wiki_id` and a constrained rewrite that may use those titles. The user does not need to type the exact page title. The original question is kept for generation. If the first retrieval pass is empty or lexically unrelated to the question and its expansions, the pipeline rewrites an underspecified question and retrieves once more. Empty evidence after that retry returns an insufficiency statement and does not call the generator. Weak remaining evidence is marked in the prompt so the model answers only supported facts and names the gaps.
+
+When a question is about a named ordinal edition such as `33rd` or `37th`, retrieval adds a wiki-attested query built from that edition, such as `33rd Squid Game competition`, and prefers the matching edition pages on the same `wiki_id`. The bare title query is not used on its own because player and disambiguation pages can outrank the edition article. Character questions that only mention an edition keep the named person as the retrieval target. The pipeline does not inject a default edition that the user did not name. A comparison question that names two editions retrieves both edition pages. If the question says `that year` and names neither an ordinal edition nor a calendar year, the pipeline returns a clarifying insufficiency answer and does not guess which edition was meant.
+
+```mermaid
+flowchart TD
+    A[User question] --> A1{Names that year with no edition or year?}
+    A1 -->|Yes| H[Return clarifying insufficiency answer]
+    A1 -->|No| B{Underspecified?}
+    B -->|Yes| C{Lexical expansion available?}
+    C -->|Yes| C1[Retrieve expansion terms]
+    C -->|No| C2[Rewrite for retrieval]
+    B -->|No| D[Retrieve wiki chunks]
+    C1 --> D
+    C2 --> D
+    D --> D1{Question names an edition?}
+    D1 -->|Yes| D2[Retrieve named edition pages and prefer them]
+    D1 -->|No| E{Evidence weak?}
+    D2 --> E
+    E -->|Yes| F[Rewrite and retry once]
+    E -->|No| G{Any chunks?}
+    F --> G
+    G -->|No| H
+    G -->|Yes| K{Underspecified?}
+    K -->|Yes| L[Promote parent pages and expand titles]
+    K -->|No| I[Generate from context with evidence note]
+    L --> I
+    H --> J[Answer stays wiki-scoped by wiki_id]
+    I --> J
+
+    style H fill:#e74c3c,color:#fff
+    style I fill:#2ecc71,color:#fff
+```
+
 ### When to Use Hybrid Retrieval
 
 Hybrid retrieval is beneficial for:
@@ -386,7 +492,7 @@ Vector-only retrieval remains effective for semantic queries where meaning matte
 
 ## Knowledge Extraction (Summaries & Backlinks)
 
-The `src/knowledge/` module provides page-level summarization, backlink extraction, and a SQLite-backed knowledge graph for enriched retrieval and graph traversal.
+The `apps/backend-py/src/knowledge/` module provides page-level summarization, backlink extraction, and a SQLite-backed knowledge graph for enriched retrieval and graph traversal.
 
 ### Backlink Extraction
 
@@ -529,7 +635,7 @@ Each line in `data/feedback/feedback.jsonl` is a JSON object:
 
 ## Per-Wiki Configuration
 
-Each registered wiki can override global settings from `config/model_config.yaml` via the `wikis:` top-level key. This allows different wikis to use different retrieval modes, hybrid weights, query expansion settings, or any other configurable parameter without duplicating the entire config file.
+Each registered wiki can override global settings from `apps/backend-py/config/model_config.yaml` via the `wikis:` top-level key. This allows different wikis to use different retrieval modes, hybrid weights, query expansion settings, or any other configurable parameter without duplicating the entire config file.
 
 ### Deep Merge Behaviour
 
@@ -556,12 +662,15 @@ The evaluation framework provides automated quality assessment of the RAG pipeli
 
 | Component | Module | Purpose |
 |-----------|--------|---------|
-| `EvalDataset` | `src/evaluation/` | Loads and validates JSONL ground-truth datasets |
-| `RetrievalEvaluator` | `src/evaluation/` | Computes retrieval metrics (recall, precision, MRR) |
-| `GenerationEvaluator` | `src/evaluation/` | Scores generated answers via LLM judge |
-| `LLMJudge` | `src/evaluation/` | LLM-based scoring for faithfulness, relevance, coherence |
-| `PipelineEvaluator` | `src/evaluation/` | Orchestrates end-to-end evaluation runs |
-| `MLFlowTracker` | `src/evaluation/` | Logs evaluation results to MLFlow |
+| `EvalDataset` | `apps/backend-py/src/evaluation/` | Loads and validates JSONL ground-truth datasets |
+| `RetrievalEvaluator` | `apps/backend-py/src/evaluation/` | Computes retrieval metrics (recall, precision, MRR) |
+| `GenerationEvaluator` | `apps/backend-py/src/evaluation/` | Scores generated answers via LLM judge |
+| `LLMJudge` | `apps/backend-py/src/evaluation/` | LLM-based scoring for faithfulness, relevance, coherence |
+| `PipelineEvaluator` | `apps/backend-py/src/evaluation/` | Orchestrates end-to-end evaluation runs |
+| `MLFlowTracker` | `apps/backend-py/src/evaluation/` | Logs evaluation results to MLFlow |
+| `PairedDataset` | `apps/backend-py/src/evaluation/` | Loads specific/vague prompt pairs for one information need |
+| `PairedQualityAnalyzer` | `apps/backend-py/src/evaluation/` | Compares retrieval and answer quality across paired prompts |
+| `model_fit` helper | `apps/backend-py/src/evaluation/` | Optional host `llmfit` wrapper for hardware suitability only |
 
 ### Evaluation Flow
 
@@ -620,18 +729,92 @@ This allows identifying whether the pipeline struggles with particular complexit
 
 ### CLI Usage
 
+Full evaluation (retrieval and generation):
+
 ```bash
-# Full evaluation (retrieval + generation)
-python main.py eval squid-game --mode full
+python apps/backend-py/main.py eval squid-game --mode full
+```
 
-# Retrieval-only evaluation
-python main.py eval squid-game --mode retrieval
+Retrieval-only evaluation:
 
-# Generation-only evaluation with a specific pipeline mode
-python main.py eval squid-game --mode generation --pipeline-mode hybrid
+```bash
+python apps/backend-py/main.py eval squid-game --mode retrieval
+```
 
-# Disable MLFlow logging
-python main.py eval squid-game --mode full --no-mlflow
+Generation-only evaluation with a specific pipeline mode:
+
+```bash
+python apps/backend-py/main.py eval squid-game --mode generation --pipeline-mode hybrid
+```
+
+Disable MLFlow logging:
+
+```bash
+python apps/backend-py/main.py eval squid-game --mode full --no-mlflow
+```
+
+### What existing evaluation measures
+
+The current `eval` command scores one question at a time against a ground-truth JSONL file. Retrieval metrics are source recall, precision, and MRR. Generation metrics are LLM-judge faithfulness, relevance, completeness, and entity accuracy, plus deterministic key-fact coverage and entity exact match. Scores can be broken down by difficulty.
+
+### What existing evaluation misses
+
+The unpaired dataset does not compare two phrasings of the same information need. A detailed prompt and a vague prompt can retrieve different pages and produce different answers, but the standard report averages them as independent samples. There is also no per-pair gap, so a regression that only hurts underspecified questions can be hidden by stronger scores on detailed questions.
+
+Paired quality analysis fills that gap. Each row stores `specific_question`, `vague_question`, and shared `expected_sources`. The analyser queries the same `wiki_id` twice and reports retrieval metrics, optional generation metrics, and `specific - vague` deltas.
+
+```mermaid
+flowchart TD
+    A[Paired JSONL] --> B[PairedDataset]
+    B --> C{wiki_id match?}
+    C -->|Yes| D[PairedQualityAnalyzer]
+    C -->|No| E[Skip pair]
+    D --> F[Query specific prompt]
+    D --> G[Query vague prompt]
+    F --> H[RetrievalEvaluator]
+    G --> H
+    F --> I{Generation requested?}
+    G --> I
+    I -->|Yes| J[GenerationEvaluator]
+    H --> K[Gap report JSON]
+    J --> K
+
+    style A fill:#4a9eff,color:#fff
+    style K fill:#2ecc71,color:#fff
+```
+
+Paired retrieval analysis:
+
+```bash
+python apps/backend-py/main.py analyze-quality squid-game --mode retrieval
+```
+
+Paired retrieval and generation analysis:
+
+```bash
+python apps/backend-py/main.py analyze-quality squid-game --mode full
+```
+
+### Hardware suitability versus RAG quality
+
+Hardware suitability and RAG quality are separate checks. `llmfit` estimates whether a model fits local RAM, VRAM, context, and generation speed. `eval` and `analyze-quality` measure retrieval and wiki-grounded answers. A Perfect llmfit rating does not mean the model answers squid-game questions well.
+
+```mermaid
+flowchart LR
+    A[Candidate model] --> B[llmfit suitability]
+    B --> C{Fits this machine?}
+    C -->|No| D[Do not use locally]
+    C -->|Yes| E[RAG eval / analyze-quality]
+    E --> F[Keep or reject on answer quality]
+
+    style B fill:#4a9eff,color:#fff
+    style E fill:#2ecc71,color:#fff
+```
+
+Check hardware suitability for named models:
+
+```bash
+python apps/backend-py/main.py model-fit mistral qwen2.5:7b
 ```
 
 ## Adaptive RAG Pipeline
@@ -644,7 +827,7 @@ The `QueryClassifier` uses a single LLM call to categorise queries into three co
 
 | Complexity | Description | Strategy |
 |---|---|---|
-| `SIMPLE` | Direct factual lookup, single entity, short answer | LLM-only (no retrieval) |
+| `SIMPLE` | Direct factual lookup, single entity, short answer | Standard RAG pipeline |
 | `MEDIUM` | Requires retrieval and some synthesis | Standard RAG pipeline |
 | `COMPLEX` | Multi-hop reasoning, aggregation across sources | Retrieval agent |
 
@@ -656,13 +839,12 @@ Classification uses temperature 0.0 for deterministic results and falls back to 
 flowchart TD
     A[User Query] --> B[QueryClassifier.classify]
     B --> C{Complexity?}
-    C -->|SIMPLE| D[LLM-only generation]
-    C -->|MEDIUM| E[RAGPipeline.query]
+    C -->|SIMPLE| E[RAGPipeline.query]
+    C -->|MEDIUM| E
     C -->|COMPLEX| F{Agent available?}
     F -->|Yes| G[RetrievalAgent.run]
     F -->|No| E
-    D --> H[Return answer + routing_decision]
-    E --> H
+    E --> H[Return answer + routing_decision]
     G --> H
 
     style D fill:#4a9eff,color:#fff
@@ -732,16 +914,33 @@ sequenceDiagram
 
 ### CLI Modes
 
-The `query` command supports four modes via the `--mode` flag:
+The `query` command supports four modes via the `--mode` flag.
+
+Naive mode:
 
 ```bash
-python main.py query squid-game "Who is Gi-hun?" --mode naive
-python main.py query squid-game "Compare VIPs and guards" --mode hybrid
-python main.py query squid-game "How do the games relate to the debt crisis?" --mode adaptive
-python main.py query squid-game "List all games and their rules" --mode agent
+python apps/backend-py/main.py query squid-game "Who is Gi-hun?" --mode naive
 ```
 
-The default mode is read from `config/model_config.yaml` under `adaptive.default_mode`.
+Hybrid mode:
+
+```bash
+python apps/backend-py/main.py query squid-game "Compare VIPs and guards" --mode hybrid
+```
+
+Adaptive mode:
+
+```bash
+python apps/backend-py/main.py query squid-game "How do the games relate to the debt crisis?" --mode adaptive
+```
+
+Agent mode:
+
+```bash
+python apps/backend-py/main.py query squid-game "List all games and their rules" --mode agent
+```
+
+The default mode is read from `apps/backend-py/config/model_config.yaml` under `adaptive.default_mode`.
 
 ### Result Shape
 

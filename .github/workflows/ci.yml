@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, master, develop]
   pull_request:
-    branches: [main]
+    branches: [main, master]
 
 jobs:
   lint:
@@ -21,11 +21,30 @@ jobs:
       - name: Install ruff
         run: pip install ruff
 
-      - name: Check formatting
+      - name: Check backend formatting
+        working-directory: apps/backend-py
         run: ruff format --check .
 
-      - name: Check linting
+      - name: Check backend linting
+        working-directory: apps/backend-py
         run: ruff check .
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install workspace Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint frontend
+        run: pnpm --filter frontend-ts lint
 
   test:
     name: Test (Python ${{ matrix.python-version }})
@@ -47,23 +66,25 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('apps/backend-py/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-${{ matrix.python-version }}-
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r apps/backend-py/requirements.txt
 
       - name: Create data directories
         run: |
           python -c "from pathlib import Path; [Path(d).mkdir(parents=True, exist_ok=True) for d in ['data/cache', 'data/chroma', 'data/logs', 'data/bm25', 'data/feedback']]"
 
       - name: Run tests
+        working-directory: apps/backend-py
         run: pytest tests/ -v --tb=short -x -k "not integration"
 
       - name: Run tests with coverage
+        working-directory: apps/backend-py
         run: |
           pytest tests/ --cov=src --cov-report=xml --cov-report=term-missing -v --tb=short -k "not integration"
 
@@ -71,14 +92,38 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: coverage.xml
+          path: apps/backend-py/coverage.xml
           retention-days: 7
+
+  typecheck:
+    name: Frontend typecheck
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install workspace Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck frontend
+        run: pnpm --filter frontend-ts typecheck
 
   build:
     name: Build Docker Image
-    needs: test
+    needs: [test, typecheck]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     steps:
       - uses: actions/checkout@v4
 
@@ -94,9 +139,18 @@ jobs:
           tags: wiki-rag:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          load: true
 
-      - name: Test image starts
+      - name: Test image serves health API
         run: |
-          docker run --rm -d --name wiki-rag-test wiki-rag:latest || true
-          sleep 5
+          docker run --rm -d --name wiki-rag-test -p 8000:8000 wiki-rag:latest
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -sf http://127.0.0.1:8000/health; then
+              docker stop wiki-rag-test
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs wiki-rag-test || true
           docker stop wiki-rag-test 2>/dev/null || true
+          exit 1
