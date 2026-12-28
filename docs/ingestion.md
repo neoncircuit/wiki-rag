@@ -26,7 +26,7 @@ flowchart LR
 
 ## Step 1: Fetch Page Titles
 
-**Module**: `src/ingestion/mediawiki_client.py` -- `MediaWikiClient.fetch_all_page_titles()`
+**Module**: `apps/backend-py/src/ingestion/mediawiki_client.py` -- `MediaWikiClient.fetch_all_page_titles()`
 
 The client queries the MediaWiki `action=query&list=allpages` endpoint with these constraints:
 
@@ -44,7 +44,7 @@ All requests pass through the `RateLimiter` (default: 2 requests/second per host
 
 ## Step 2: Fetch Page Content (Batch)
 
-**Module**: `src/ingestion/mediawiki_client.py` -- `MediaWikiClient.fetch_pages_batch(titles)`
+**Module**: `apps/backend-py/src/ingestion/mediawiki_client.py` -- `MediaWikiClient.fetch_pages_batch(titles)`
 
 Pages are fetched in batches of 50 titles via `action=query&prop=revisions` with:
 
@@ -63,7 +63,7 @@ Results are cached to disk (`data/cache/`) keyed by URL + params hash, with a 24
 
 ## Step 3: Wikitext Preprocessing
 
-**Module**: `src/ingestion/preprocessor.py` -- `preprocess_wikitext(wikitext)`
+**Module**: `apps/backend-py/src/ingestion/preprocessor.py` -- `preprocess_wikitext(wikitext)`
 
 Raw wikitext contains significant structural noise that would degrade embedding quality if left untreated. The preprocessor applies these transformations in order:
 
@@ -142,7 +142,7 @@ Three or more consecutive newlines are collapsed to exactly two (one blank line 
 
 ## Step 4: Chunking
 
-**Module**: `src/ingestion/ingestor.py` -- `Ingestor._split_by_tokens(text)`
+**Module**: `apps/backend-py/src/ingestion/ingestor.py` -- `Ingestor._split_by_tokens(text)`
 
 The preprocessed text is split into overlapping chunks at paragraph boundaries.
 
@@ -161,7 +161,7 @@ flowchart TD
     B -->|No more paragraphs| H[Emit remaining buffer as final chunk]
 ```
 
-### Parameters (from `config/model_config.yaml`)
+### Parameters (from `apps/backend-py/config/model_config.yaml`)
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -204,7 +204,7 @@ The `wiki_id` is set to `None` during ingestion and populated by the `VectorStor
 
 ### Rate Limiter
 
-**Module**: `src/utils/rate_limiter.py` -- `RateLimiter`
+**Module**: `apps/backend-py/src/utils/rate_limiter.py` -- `RateLimiter`
 
 A per-host token-bucket rate limiter ensures we do not overwhelm any single wiki's API:
 
@@ -217,7 +217,7 @@ Each unique hostname gets its own independent bucket. When the bucket is empty, 
 
 ### Disk Cache
 
-**Module**: `src/utils/cache.py` -- `DiskCache`
+**Module**: `apps/backend-py/src/utils/cache.py` -- `DiskCache`
 
 API responses are cached to `data/cache/` as JSON files:
 
@@ -232,9 +232,9 @@ The cache is transparent -- if a cached response exists and has not expired, the
 
 ## Step 5: BM25 Indexing (Hybrid Mode)
 
-**Module**: `src/retrieval/bm25_index.py` -- `BM25Index.build(wiki_id, chunks)`
+**Module**: `apps/backend-py/src/retrieval/bm25_index.py` -- `BM25Index.build(wiki_id, chunks)`
 
-When hybrid retrieval is enabled (`retrieval.mode: "hybrid"` in `config/model_config.yaml`), a BM25 index is built alongside the vector index.
+When hybrid retrieval is enabled (`retrieval.mode: "hybrid"` in `apps/backend-py/config/model_config.yaml`), a BM25 index is built alongside the vector index.
 
 ### BM25 Index Structure
 
@@ -285,7 +285,7 @@ BM25 index files are typically 1-3MB per wiki (for 1000-5000 chunks). This is ne
 
 ## Step 6: Backlink Extraction
 
-**Module**: `src/knowledge/backlink_extractor.py` -- `extract_backlinks(wikitext, source_page)`
+**Module**: `apps/backend-py/src/knowledge/backlink_extractor.py` -- `extract_backlinks(wikitext, source_page)`
 
 Before preprocessing, each page's raw wikitext is scanned for internal wikilinks using the pattern `\[\[([^\]]+)\]\]`. Extracted links are parsed to handle both `[[Target]]` and `[[Target|Display]]` syntax.
 
@@ -323,7 +323,7 @@ This enables cross-page context during retrieval, supporting future knowledge gr
 
 ## Step 7: Page Summarization (Optional)
 
-**Module**: `src/knowledge/summarizer.py` -- `WikiSummarizer`, `src/knowledge/summary_store.py` -- `SummaryStore`
+**Module**: `apps/backend-py/src/knowledge/summarizer.py` -- `WikiSummarizer`, `apps/backend-py/src/knowledge/summary_store.py` -- `SummaryStore`
 
 When `--with-summaries` is passed to the `index` command, the system generates page-level summaries for up to 100 pages.
 

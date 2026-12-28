@@ -242,3 +242,19 @@
 - [x] Squid Game retrieval eval: recall 0.298, MRR 0.393, precision 0.200 (28 samples)
 - [x] MLFlow tracking operational at http://localhost:5000
 - [x] Complex query recall improved from 0.000 to 0.125
+
+## Backlog
+
+Work deferred until a later sprint. Do not pull these items while a sprint is ACTIVE unless the human explicitly says so.
+
+- [ ] Vague-query quality: rewrite underspecified questions, honor hybrid defaults, optional conversation context
+- [ ] HTTP API for wiki ops and query
+- [ ] Full dashboard console: register, index, list, remove, chat with sources, eval, retrieval-mode controls
+- [ ] Rewrite check rejects valid possessives such as "Gi-hun's" (`query_rewriter.py`)
+- [ ] Move Squid Game expansion phrases from shared code to per-wiki configuration
+- [ ] Review template defaults to `PASS`; use a default that cannot be mistaken for approval, and check the hook that reads it
+- [ ] Multi-turn conversation memory for follow-up questions
+- [ ] Spoiler protection for newcomers
+- [ ] Give the evaluation judge full passages; it currently sees 200-character previews, so `analyze-quality` faithfulness is unreliable
+- [ ] Season plot and character questions: "Who dies in season 3?", "Is the old man in season 2?", "Is the main guy still alive after season 3?"
+- [ ] Apply season scoping, clarifying questions and term explanations to the retrieval agent

@@ -1,0 +1,126 @@
+llm:
+  provider: "ollama"
+  model: "mistral"
+  base_url: "http://localhost:11434"
+  max_tokens: 1024
+  temperature: 0.3
+  num_ctx: 8192
+  repeat_penalty: 1.15
+
+chunking:
+  chunk_size_tokens: 512
+  chunk_overlap_tokens: 64
+
+vector_store:
+  provider: "chromadb"
+  persist_directory: "data/chroma"
+  embedding_provider: "ollama"
+  distance_metric: "l2"
+  ollama:
+    embedding_model: "nomic-embed-text"
+    base_url: "http://localhost:11434"
+    query_prefix: ""
+    document_prefix: ""
+
+retrieval:
+  top_k: 5
+  max_distance: null
+  max_context_tokens: 4000
+  mode: "vector"
+  hybrid:
+    fetch_multiplier: 3
+    rrf_k: 60
+    vector_weight: 1.0
+    bm25_weight: 1.0
+
+advanced_retrieval:
+  query_transformation:
+    enabled: false
+    hyde_enabled: false
+    mode: "expand"
+    expansion_count: 3
+  query_rewrite:
+    enabled: true
+    retry_on_weak: true
+  reranking:
+    enabled: false
+    mode: "llm"
+    top_k_after_rerank: 5
+
+feedback_loop:
+  recording:
+    enabled: false
+    file_path: "data/feedback/feedback.jsonl"
+  concept_extraction:
+    enabled: false
+    temperature: 0.0
+    max_tokens: 256
+
+adaptive:
+  enabled: false
+  default_mode: "naive"
+  routing:
+    classification_temperature: 0.0
+  agent:
+    max_iterations: 5
+
+evaluation:
+  judge_provider: "ollama"
+  judge_model: "mistral"
+  judge_temperature: 0.0
+  dataset_dir: "data/eval"
+  results_dir: "data/eval/results"
+  mlflow_experiment: "wiki-rag-evaluation"
+  mlflow_tracking_uri: "http://localhost:5000"
+
+# Per-wiki configuration overrides.
+# Keys are wiki_id slugs.  Each value is a dict that overrides any
+# top-level section.  Missing keys fall through to global defaults.
+wikis:
+  squid-game:
+    # Seasons of the main series, checked against the indexed wiki pages.
+    # Notes say what a season covers. They must not name winners or other answers.
+    # Set ends_before_winner when a season stops before its competition finishes.
+    series:
+      seasons:
+        1:
+          label: "33rd Games, 2020"
+          pages: ["Season 1 (Squid Game)", "33rd Squid Game"]
+          note: "Season 1 shows the whole 33rd Squid Game, held in 2020, so its winner is the season's winner."
+        2:
+          label: "start of the 37th Games, 2024"
+          pages: ["Season 2 (Squid Game)", "37th Squid Game"]
+          note: "Season 2 shows only the first part of the 37th Squid Game, held in 2024."
+          ends_before_winner: true
+        3:
+          label: "rest of the 37th Games, 2024"
+          pages: ["Season 3 (Squid Game)", "37th Squid Game"]
+          note: "Season 3 shows the rest of the 37th Squid Game, held in 2024, so the winner of those games is the winner of season 3."
+      spin_off_terms: ["the challenge", "reality show", "reality series", "reality competition", "spin-off", "spinoff", "squid game america", "squid game: america", "american version", "american remake", "us version"]
+      spin_off_titles: ["The Challenge", "(USA)", "Squid Game: America"]
+    # Plain explanations of wiki terms, checked against the indexed wiki pages.
+    glossary:
+      "33rd Squid Game": "the 2020 competition shown in season 1"
+      "37th Squid Game": "the 2024 competition shown in seasons 2 and 3"
+      "Front Man": "the masked person who oversees the games"
+      "Pink Guards": "the masked staff who enforce the rules"
+      "dalgona": "a Korean honeycomb candy"
+    retrieval:
+      mode: "hybrid"
+      hybrid:
+        fetch_multiplier: 3
+        rrf_k: 60
+        vector_weight: 1.0
+        bm25_weight: 1.0
+    advanced_retrieval:
+      query_transformation:
+        enabled: true
+        mode: "expand"
+        expansion_count: 3
+      reranking:
+        enabled: false
+        mode: "llm"
+        top_k_after_rerank: 5
+#   runescape:
+#     ingestion:
+#       api_endpoint: "/w/api.php"

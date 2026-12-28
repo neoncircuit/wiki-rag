@@ -1,0 +1,11 @@
+{
+  "name": "wiki-rag",
+  "private": true,
+  "scripts": {
+    "ensure": "bash scripts/ensure-deps.sh",
+    "dev": "bash scripts/dev.sh"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

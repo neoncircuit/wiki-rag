@@ -299,3 +299,7 @@
 - **The biggest gains came from data fixes, not algorithm changes.** Fixing BM25 tokenization (0.000 -> 0.238 recall) and correcting eval dataset titles were the two largest improvements. Query expansion added a smaller but consistent boost (0.238 -> 0.298).
 - **Complex queries (multi-hop) remain at 0.000-0.125 recall.** These require the retrieval agent or adaptive pipeline to execute multiple search steps. Single-query retrieval cannot answer "Which characters survive all six games?" because the answer spans multiple pages.
 - **Vector embedding quality is the bottleneck.** The nomic-embed-text + L2 distance combination produces very high distances (200+), meaning embeddings are not well-suited for this content type. Better embeddings or cosine distance would likely improve vector retrieval significantly, but require re-indexing.
+
+### Phrase-Based Answer Scoring
+- **Read passing answers, not only failures.** A rule that looks for "unfinished" passed "Player 222 won Season 2, but the games are unfinished". Add contradicting phrases to `must_not_include`, and avoid single words such as "no" or "not".
+- **Rescore the baseline when a rule changes.** Otherwise the comparison mixes two rulers.

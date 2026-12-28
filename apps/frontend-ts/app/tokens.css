@@ -1,0 +1,149 @@
+/* Design tokens for the Wiki RAG operations console. Ithaca is the default. */
+
+:root,
+[data-theme="ithaca"] {
+  color-scheme: light;
+
+  --color-paper: #f3efe6;
+  --color-paper-raised: #faf8f3;
+  --color-paper-sunken: #e8e2d6;
+  --color-ink: #1b1914;
+  --color-ink-muted: #5c564c;
+  --color-ink-faint: #7a7368;
+  --color-rule: #d4cdc0;
+  --color-rule-strong: #b3aa9b;
+  --color-header: #1c2421;
+  --color-header-fg: #f3efe6;
+  --color-header-muted: #c5c0b4;
+  --color-accent: #1f4f46;
+  --color-accent-soft: #dce8e4;
+  --color-focus: #1f4f46;
+  --color-ok: #1d5c3a;
+  --color-ok-bg: #e4efe7;
+  --color-pending: #7a5b12;
+  --color-pending-bg: #f3ead0;
+  --color-error: #8a2b2b;
+  --color-error-bg: #f4e4e2;
+  --color-later: #6a6358;
+  --color-later-bg: #ece6da;
+
+  --shadow-panel: 0 1px 0 rgba(27, 25, 20, 0.04);
+}
+
+[data-theme="aegean"] {
+  color-scheme: light;
+
+  --color-paper: #e7eef0;
+  --color-paper-raised: #f3f7f8;
+  --color-paper-sunken: #d3e0e4;
+  --color-ink: #102026;
+  --color-ink-muted: #345058;
+  --color-ink-faint: #4d676e;
+  --color-rule: #b4c6cb;
+  --color-rule-strong: #7f9aa2;
+  --color-header: #0c2a33;
+  --color-header-fg: #e7eef0;
+  --color-header-muted: #a9c2c8;
+  --color-accent: #155866;
+  --color-accent-soft: #d2e4e8;
+  --color-focus: #155866;
+  --color-ok: #1a5636;
+  --color-ok-bg: #d7ebe0;
+  --color-pending: #6e5210;
+  --color-pending-bg: #eee4c4;
+  --color-error: #822828;
+  --color-error-bg: #f0dedc;
+  --color-later: #3f585e;
+  --color-later-bg: #d7e3e6;
+
+  --shadow-panel: 0 1px 0 rgba(16, 32, 38, 0.05);
+}
+
+[data-theme="bronze"] {
+  color-scheme: light;
+
+  --color-paper: #e8dcc6;
+  --color-paper-raised: #f2e9d6;
+  --color-paper-sunken: #d6c6aa;
+  --color-ink: #261e16;
+  --color-ink-muted: #534636;
+  --color-ink-faint: #6b5a46;
+  --color-rule: #c4b294;
+  --color-rule-strong: #9c886c;
+  --color-header: #3a2d24;
+  --color-header-fg: #f0e6d4;
+  --color-header-muted: #c8b89e;
+  --color-accent: #5c3f24;
+  --color-accent-soft: #e2d2b6;
+  --color-focus: #5c3f24;
+  --color-ok: #34522c;
+  --color-ok-bg: #dbe3cc;
+  --color-pending: #6e4c0e;
+  --color-pending-bg: #ead8ac;
+  --color-error: #742c26;
+  --color-error-bg: #ead2ca;
+  --color-later: #5c4c3c;
+  --color-later-bg: #ddd0b8;
+
+  --shadow-panel: 0 1px 0 rgba(38, 30, 22, 0.06);
+}
+
+[data-theme="night-voyage"] {
+  color-scheme: dark;
+
+  --color-paper: #12161a;
+  --color-paper-raised: #1a2026;
+  --color-paper-sunken: #0e1216;
+  --color-ink: #e6eaec;
+  --color-ink-muted: #a8b6bc;
+  --color-ink-faint: #84949a;
+  --color-rule: #2c363c;
+  --color-rule-strong: #445058;
+  --color-header: #0a1014;
+  --color-header-fg: #e6eaec;
+  --color-header-muted: #9aadb4;
+  --color-accent: #8ec4ce;
+  --color-accent-soft: #1c2c32;
+  --color-focus: #8ec4ce;
+  --color-ok: #8fca9f;
+  --color-ok-bg: #1a2820;
+  --color-pending: #e0c36a;
+  --color-pending-bg: #2a2616;
+  --color-error: #e39a94;
+  --color-error-bg: #2c1c1c;
+  --color-later: #a8b6bc;
+  --color-later-bg: #222a30;
+
+  --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+:root {
+  --font-serif: var(--font-newsreader), "Iowan Old Style", Palatino, Georgia, serif;
+  --font-sans: var(--font-source-sans), "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), "Cascadia Code", Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --leading-tight: 1.25;
+  --leading-body: 1.55;
+  --leading-read: 1.7;
+  --measure: 42rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+
+  --header-height: 3.5rem;
+  --sidebar-width: 15.5rem;
+}

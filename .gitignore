@@ -1,4 +1,9 @@
 .venv/
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.pnpm-debug.log*
 __pycache__/
 *.py[cod]
 *$py.class
@@ -23,9 +28,6 @@ data/knowledge_graph.db
 data/eval/results/
 data/**/*.jsonl
 mlruns/
-
-# Personal task tracking
-tasks/
 
 .pytest_cache/
 .ruff_cache/

@@ -1,5 +1,5 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Auto detect text files; always LF, since WSL and GitHub Desktop share this checkout
+* text=auto eol=lf
 
 # Force LF line endings for these files
 *.py text eol=lf

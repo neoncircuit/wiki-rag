@@ -2,22 +2,24 @@
 
 ## Configuration Files
 
-All configuration lives under `config/` at the project root. Environment variables are loaded from `.env` (see `.env.example` for the template).
+Backend YAML configuration lives under `apps/backend-py/config/`. Runtime data paths remain under repository-root `data/`. Backend environment variables are loaded from repository-root `.env` (see `.env.example` for the template). The Next.js shell reads `NEXT_PUBLIC_API_BASE_URL` from the process environment or from `apps/frontend-ts/.env.example`.
 
 ```mermaid
 graph TD
-    ENV[".env"] -->|"loaded by dotenv"| MAIN["main.py"]
-    MC["config/model_config.yaml"] -->|"LLM, embeddings, chunking, vector store, retrieval"| MAIN
-    LC["config/logging_config.yaml"] -->|"logging levels, handlers"| LOGGER["src/utils/logger.py"]
-    PT["config/prompt_templates.yaml"] -->|"RAG system/user prompts"| PIPELINE["src/pipeline/rag_pipeline.py"]
-    DW["config/demo_wikis.yaml"] -->|"wiki definitions"| NB["notebooks/demo.ipynb"]
+    ENV[".env"] -->|"loaded by dotenv"| MAIN["apps/backend-py/main.py"]
+    MC["apps/backend-py/config/model_config.yaml"] -->|"LLM, embeddings, chunking, vector store, retrieval"| MAIN
+    LC["apps/backend-py/config/logging_config.yaml"] -->|"logging levels, handlers"| LOGGER["apps/backend-py/src/utils/logger.py"]
+    PT["apps/backend-py/config/prompt_templates.yaml"] -->|"RAG system/user prompts"| PIPELINE["apps/backend-py/src/pipeline/rag_pipeline.py"]
+    DW["apps/backend-py/config/demo_wikis.yaml"] -->|"wiki definitions"| NB["apps/backend-py/notebooks/demo.ipynb"]
+    FEENV["NEXT_PUBLIC_API_BASE_URL"] -->|"API origin"| FE["apps/frontend-ts"]
+    FE -->|"GET /health"| API["apps/backend-py FastAPI"]
 ```
 
 ---
 
 ## model_config.yaml
 
-Path: `config/model_config.yaml`
+Path: `apps/backend-py/config/model_config.yaml`
 
 ### llm
 
@@ -85,7 +87,7 @@ Configuration for hybrid retrieval (vector + BM25). Only used when `retrieval.mo
 
 ## logging_config.yaml
 
-Path: `config/logging_config.yaml`
+Path: `apps/backend-py/config/logging_config.yaml`
 
 Standard Python `logging.config.dictConfig` format. Key settings:
 
@@ -104,11 +106,11 @@ The `src` namespace logger is set to `DEBUG` to capture detailed pipeline logs d
 
 ## prompt_templates.yaml
 
-Path: `config/prompt_templates.yaml`
+Path: `apps/backend-py/config/prompt_templates.yaml`
 
 ### rag_system_prompt
 
-System-level instruction sent to the LLM for every RAG query. Instructs the model to answer only from the provided context, combine information from multiple sources, handle partial information, and cite sources.
+System-level instruction sent to the LLM for every RAG query. Instructs the model to answer only from the provided context, state the asked fact in the first sentence, avoid trivia dumps and unsupported hedges, combine information from multiple sources, handle partial information, refuse to invent unsupported details, keep numbered editions separate, list the games stated for a named edition, and cite sources.
 
 ### rag_user_prompt
 
@@ -118,8 +120,9 @@ User prompt template with two placeholders:
 |-------------|---------------|
 | `{{context}}` | Formatted retrieved chunks with source metadata |
 | `{{question}}` | The user's natural language question |
+| `{{evidence_note}}` | Instruction block that marks evidence as usable or weak |
 
-The template also includes a post-question instruction asking the model to identify relevant sources before providing its answer.
+The template also includes a post-question instruction asking the model to answer directly, put the asked fact first, and cite supporting sources. Empty retrieval still returns an insufficiency statement and does not call the generator. Questions that say `that year` without naming an edition or calendar year also return a clarifying insufficiency answer and do not call the generator.
 
 ---
 
@@ -140,6 +143,10 @@ Path: `.env` (not committed -- see `.env.example` for the template)
 | `API_MAX_RETRIES` | No | `3` | Max retry attempts for failed API calls |
 | `API_RETRY_BACKOFF_FACTOR` | No | `1.0` | Base delay (seconds) for exponential backoff |
 | `LOG_LEVEL` | No | `INFO` | Override root logging level |
+| `NEXT_PUBLIC_API_BASE_URL` | No | `http://localhost:8000` | Public origin of the Python API used by the Next.js shell. Documented in `apps/frontend-ts/.env.example`. `make dev` sets this to the scanned backend port. |
+| `FRONTEND_ORIGIN` | No | `http://localhost:3000` | Optional CORS origin for the Next.js shell. `make dev` sets this to the scanned frontend port. |
+
+`NEXT_PUBLIC_API_BASE_URL` is a frontend public variable. It is not a secret. Do not place API keys in frontend environment files.
 
 ---
 
@@ -147,30 +154,41 @@ Path: `.env` (not committed -- see `.env.example` for the template)
 
 ### Using Ollama (default, no API key)
 
-```bash
-# Ensure Ollama is running and models are pulled
-ollama serve
-ollama pull mistral
-ollama pull nomic-embed-text
+Start the local Ollama server:
 
-# Query with Ollama (default)
-python main.py query runescape "What is the max combat level?"
+```bash
+ollama serve
+```
+
+Pull the default chat model:
+
+```bash
+ollama pull mistral
+```
+
+Pull the default embedding model:
+
+```bash
+ollama pull nomic-embed-text
+```
+
+Query with Ollama (default):
+
+```bash
+python apps/backend-py/main.py query runescape "What is the max combat level?"
 ```
 
 ### Switching to Claude
 
-```bash
-# Set your API key in .env
-echo 'ANTHROPIC_API_KEY=sk-ant-...' >> .env
-echo 'LLM_PROVIDER=claude' >> .env
+Set `ANTHROPIC_API_KEY` and `LLM_PROVIDER=claude` in the local `.env` file. Do not commit `.env`. Query with the CLI flag:
 
-# Or use the CLI flag
-python main.py query runescape "What is the max combat level?" --provider claude
+```bash
+python apps/backend-py/main.py query runescape "What is the max combat level?" --provider claude
 ```
 
 ### Switching Embedding Providers
 
-Edit `config/model_config.yaml`:
+Edit `apps/backend-py/config/model_config.yaml`:
 
 ```yaml
 vector_store:
@@ -179,11 +197,16 @@ vector_store:
     embedding_model: "nomic-embed-text"
 ```
 
-After switching, delete existing collections and re-index:
+After switching, delete existing collections:
 
 ```bash
-python main.py remove runescape
-python main.py index runescape
+python apps/backend-py/main.py remove runescape
+```
+
+Re-index the wiki:
+
+```bash
+python apps/backend-py/main.py index runescape
 ```
 
 ---
@@ -191,6 +214,15 @@ python main.py index runescape
 ## advanced_retrieval
 
 Configuration for advanced retrieval features (query transformation and reranking).
+
+### advanced_retrieval.query_rewrite
+
+Controls conservative rewrite of underspecified questions and a single retry when retrieval looks weak.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `true` | Rewrite short, pronoun-heavy, or otherwise underspecified questions into a retrieval query. Questions that already contain a named entity are not rewritten. When a deterministic lexical expansion exists, retrieval uses that expansion instead of the original vague wording. Unusable rewrite text falls back to the original question. The original question is still used for generation. |
+| `retry_on_weak` | boolean | `true` | If retrieved chunks are empty or lexically unrelated to an underspecified question, rewrite and retrieve once more before answering. Specific questions are not rewritten on retry. |
 
 ### advanced_retrieval.query_transformation
 
@@ -284,12 +316,16 @@ Controls the SQLite-backed knowledge graph for page relationships.
 
 ### CLI Usage
 
-```bash
-# Index with summaries
-python main.py index runescape --with-summaries
+Index with summaries:
 
-# Index without summaries (default)
-python main.py index runescape
+```bash
+python apps/backend-py/main.py index runescape --with-summaries
+```
+
+Index without summaries (default):
+
+```bash
+python apps/backend-py/main.py index runescape
 ```
 
 ### Summary Collection Cleanup
@@ -297,7 +333,7 @@ python main.py index runescape
 Summary collections are cleaned up when a wiki is removed:
 
 ```bash
-python main.py remove runescape
+python apps/backend-py/main.py remove runescape
 ```
 
 This deletes both the main chunk collection and the `{wiki_id}_summaries` collection.
@@ -371,9 +407,9 @@ Controls the retrieval agent used for complex queries.
 ### When to Use Adaptive RAG
 
 **Naive mode** (`--mode naive`):
-- Standard vector-only retrieval via RAG pipeline
-- Lowest latency, suitable for most queries
-- Default mode for backward compatibility
+- Uses the configured `retrieval.mode`, including per-wiki `hybrid`
+- Lowest-latency RAG path, suitable for most queries
+- Default mode when `adaptive.default_mode` is `naive`
 
 **Hybrid mode** (`--mode hybrid`):
 - Vector + BM25 retrieval merged via RRF
@@ -382,7 +418,7 @@ Controls the retrieval agent used for complex queries.
 
 **Adaptive mode** (`--mode adaptive`):
 - Classifies query complexity and routes to the optimal strategy
-- SIMPLE queries skip retrieval entirely (fastest for factual lookups)
+- SIMPLE and MEDIUM queries retrieve wiki context through the RAG pipeline
 - COMPLEX queries use the multi-step retrieval agent
 - Adds one LLM call for classification per query
 
@@ -393,15 +429,34 @@ Controls the retrieval agent used for complex queries.
 
 ### CLI Usage
 
-```bash
-# Default mode (from config)
-python main.py query squid-game "Who is Gi-hun?"
+Default mode from config:
 
-# Explicit modes
-python main.py query squid-game "Who is Gi-hun?" --mode naive
-python main.py query squid-game "Compare VIPs and guards" --mode hybrid
-python main.py query squid-game "How do games relate to player debt?" --mode adaptive
-python main.py query squid-game "List all games with their survival rules" --mode agent
+```bash
+python apps/backend-py/main.py query squid-game "Who is Gi-hun?"
+```
+
+Naive mode:
+
+```bash
+python apps/backend-py/main.py query squid-game "Who is Gi-hun?" --mode naive
+```
+
+Hybrid mode:
+
+```bash
+python apps/backend-py/main.py query squid-game "Compare VIPs and guards" --mode hybrid
+```
+
+Adaptive mode:
+
+```bash
+python apps/backend-py/main.py query squid-game "How do games relate to player debt?" --mode adaptive
+```
+
+Agent mode:
+
+```bash
+python apps/backend-py/main.py query squid-game "List all games with their survival rules" --mode agent
 ```
 
 ---
@@ -448,15 +503,177 @@ evaluation:
 
 ### CLI Usage
 
+Full evaluation with default settings:
+
 ```bash
-# Full evaluation with default settings
-python main.py eval squid-game
+python apps/backend-py/main.py eval squid-game
+```
 
-# Retrieval-only, hybrid mode, write results to a specific path
-python main.py eval squid-game --mode retrieval --pipeline-mode hybrid --output results/run1.json
+Retrieval-only evaluation in hybrid mode, writing results to a specific path:
 
-# Skip MLFlow logging
-python main.py eval squid-game --no-mlflow
+```bash
+python apps/backend-py/main.py eval squid-game --mode retrieval --pipeline-mode hybrid --output results/run1.json
+```
+
+Skip MLFlow logging:
+
+```bash
+python apps/backend-py/main.py eval squid-game --no-mlflow
+```
+
+### Season mapping
+
+The optional `series` section of a wiki's overrides maps seasons to wiki pages. Copy page titles exactly as indexed.
+
+```yaml
+wikis:
+  my-wiki:
+    series:
+      seasons:
+        1:
+          label: "First Tournament, 2020"
+          pages: ["Season 1", "First Tournament"]
+          note: "Season 1 shows the First Tournament."
+          ends_before_winner: false
+      spin_off_terms: ["the reality show"]
+      spin_off_titles: ["(Reality Show)"]
+```
+
+| Key | Purpose |
+| --- | --- |
+| `label` | Short plain description shown when the user must choose a season. Optional |
+| `pages` | Page titles describing the season, most important first |
+| `note` | What the season covers. Do not name winners or other answers |
+| `ends_before_winner` | `true` when the season stops before its competition finishes. Default `false` |
+| `spin_off_terms` | Phrases in a question that name a spin-off |
+| `spin_off_titles` | Title fragments of spin-off pages, left out unless a spin-off is named |
+
+```mermaid
+flowchart LR
+    C[series section] --> L[SeasonCatalog]
+    Q[Question] --> L
+    L --> P[Season pages]
+    L --> N[Prompt note]
+```
+
+### Glossary
+
+The optional `glossary` section of a wiki's overrides explains wiki terms. When an answer uses a term that the question did not, the explanation is added below the answer.
+
+```yaml
+wikis:
+  my-wiki:
+    glossary:
+      "First Tournament": "the 2020 competition shown in season 1"
+```
+
+```mermaid
+flowchart LR
+    G[glossary section] --> E[explain_terms]
+    A[Generated answer] --> E
+    E --> R[Answer with explanations]
+```
+
+### Newcomer question evaluation
+
+Newcomer datasets live at `data/eval/{wiki_id}_newcomer.jsonl`, with a bundled fallback in `apps/backend-py/config/eval/`. Each row is marked `tune` or `holdout`. Use `tune` rows while developing. Never change retrieval, prompts or configuration in response to an individual `holdout` result.
+
+```mermaid
+flowchart LR
+    A[Newcomer JSONL] --> B{Split}
+    B -->|tune| C[Develop and inspect answers]
+    B -->|holdout| D[Measure finished work]
+    C --> E[Deterministic scoring]
+    D --> E
+    E --> F[Results JSON]
+    E --> G[(MLFlow)]
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `id`, `wiki_id`, `category`, `question` | Yes | Identity, topic label and question text |
+| `split` | Yes | `tune` or `holdout` |
+| `expected_behavior` | Yes | `answer` or `clarify` |
+| `expected_sources` | Yes | Acceptable page titles; any one is enough. Empty for `clarify`. |
+| `must_include` | Yes | Phrases the answer must contain. Separate alternatives with a vertical bar. |
+| `must_not_include` | No | Phrases that show a wrong answer |
+| `avoid_sources` | No | Title fragments of pages the answer must not cite |
+
+Full measurement with three runs per question:
+
+```bash
+python apps/backend-py/main.py analyze-newcomers squid-game --split all --repeats 3
+```
+
+### Paired quality analysis
+
+Paired datasets live at `data/eval/{wiki_id}_paired.jsonl`. If that file is absent, the CLI falls back to the bundled `apps/backend-py/config/eval/{wiki_id}_paired.jsonl`. Each row must include `wiki_id`, `specific_question`, `vague_question`, and `expected_sources`. Optional generation fields are `expected_answer`, `key_facts`, and `entity_pairs`. The bundled squid-game file includes character pairs plus edition pairs for the 33rd and 37th Squid Games, covering games played, winners, and differences between those editions. Expected page titles must match indexed wiki titles such as `33rd Squid Game` and `37th Squid Game`.
+
+The analyser keeps only rows whose `wiki_id` matches the CLI argument, so pairs from another wiki are never queried.
+
+Retrieval-only paired analysis:
+
+```bash
+python apps/backend-py/main.py analyze-quality squid-game --mode retrieval
+```
+
+Full paired analysis with generation scoring:
+
+```bash
+python apps/backend-py/main.py analyze-quality squid-game --mode full --pipeline-mode hybrid
+```
+
+Write the paired report to a specific path:
+
+```bash
+python apps/backend-py/main.py analyze-quality squid-game --mode retrieval --output data/eval/results/paired.json
+```
+
+### Hardware suitability with llmfit
+
+`llmfit` is an optional host CLI. It detects RAM, CPU, GPU, and VRAM, then estimates whether catalog models fit this machine. There is no `--llmfit` flag on other tools. The suitability commands are:
+
+```bash
+llmfit system
+```
+
+```bash
+llmfit --max-context 8192 fit
+```
+
+```bash
+llmfit --max-context 8192 info "Qwen/Qwen2.5-7B-Instruct"
+```
+
+`llmfit` does not measure wiki answer quality, citation quality, or instruction following on this RAG pipeline. After a model is shown to fit, compare answer quality with `eval` or `analyze-quality`.
+
+The repository does not install `llmfit` as a Python dependency. If the binary is already on `PATH`, developers can run the ranked fit table:
+
+```bash
+make model-fit
+```
+
+Check named Ollama tags through the thin wrapper:
+
+```bash
+python apps/backend-py/main.py model-fit mistral qwen2.5:7b
+```
+
+`--max-context 8192` matches the default `llm.num_ctx` used by this project.
+
+```mermaid
+flowchart TD
+    A[Candidate Ollama model] --> B{llmfit on PATH?}
+    B -->|No| C[Install optional host tool]
+    B -->|Yes| D[llmfit info / model-fit]
+    D --> E{Fit level Perfect or Good?}
+    E -->|No| F[Keep looking or accept CPU offload]
+    E -->|Yes| G[Model can run on this machine]
+    G --> H[analyze-quality or eval]
+    H --> I[RAG answer quality decision]
+
+    style D fill:#4a9eff,color:#fff
+    style H fill:#2ecc71,color:#fff
 ```
 
 ---
@@ -467,7 +684,7 @@ Per-wiki overrides allow individual wikis to diverge from the global configurati
 
 ### Configuration Key
 
-Overrides are specified under the `wikis:` top-level key in `config/model_config.yaml`. Keys are wiki_id slugs, and each value is a dict that deep-merges onto the global configuration.
+Overrides are specified under the `wikis:` top-level key in `apps/backend-py/config/model_config.yaml`. Keys are wiki_id slugs, and each value is a dict that deep-merges onto the global configuration.
 
 ### Deep Merge Behaviour
 
@@ -478,7 +695,7 @@ A wiki only needs to specify the settings it wants to change. Everything else pr
 
 ### Example: squid-game
 
-The squid-game wiki has many proper nouns (character names, episode titles) that benefit from BM25-heavy hybrid retrieval and query expansion, but does not need reranking:
+The squid-game wiki uses hybrid retrieval with equal vector and BM25 weights, plus query expansion. Reranking stays disabled:
 
 ```yaml
 wikis:
@@ -487,8 +704,8 @@ wikis:
       mode: "hybrid"
       top_k: 5
       hybrid:
-        vector_weight: 0.7
-        bm25_weight: 1.3
+        vector_weight: 1.0
+        bm25_weight: 1.0
     advanced_retrieval:
       query_transformation:
         enabled: true
@@ -500,8 +717,7 @@ wikis:
 
 In this example:
 - `retrieval.mode` is overridden to `"hybrid"` for squid-game, even if the global default is `"vector"`.
-- `hybrid.bm25_weight` is increased to 1.3 to prioritize keyword matching for proper nouns.
-- `hybrid.vector_weight` is decreased to 0.7 to complement the BM25 boost.
+- `hybrid.vector_weight` and `hybrid.bm25_weight` are both 1.0 so semantic matches can contribute to vague questions while BM25 still ranks proper nouns.
 - Query expansion is enabled with 3 paraphrases to capture alternative phrasings.
 - Reranking is explicitly disabled, even if enabled globally.
 
@@ -525,7 +741,7 @@ Any key from the global `model_config.yaml` can be overridden, including:
 
 ## demo_wikis.yaml
 
-Path: `config/demo_wikis.yaml`
+Path: `apps/backend-py/config/demo_wikis.yaml`
 
 Defines which wikis the demo notebook registers. This file is the single source of truth for the notebook -- users edit it instead of modifying notebook cells.
 
@@ -550,11 +766,11 @@ wikis:
 The notebook checks each entry against the existing registry before calling `register()`. Already-registered wiki IDs are skipped with a `[SKIP]` label. This means:
 
 - Re-running the registration cell is always safe -- it only adds new wikis.
-- Removing a wiki from this file does not unregister it from the registry. Use the cleanup cell or `python main.py remove <wiki_id>` for that.
+- Removing a wiki from this file does not unregister it from the registry. Use the cleanup cell or `python apps/backend-py/main.py remove <wiki_id>` for that.
 
 ### When to Edit
 
-Edit `config/demo_wikis.yaml` when you want to:
+Edit `apps/backend-py/config/demo_wikis.yaml` when you want to:
 
 - Add a new wiki to the demo (uncomment an existing entry or add a new one)
 - Remove a wiki from future demo runs (comment it out)

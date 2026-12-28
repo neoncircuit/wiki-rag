@@ -1,11 +1,48 @@
 # API Reference
 
-## CLI -- `main.py`
+## HTTP API
 
-Entry point for all user-facing operations. Built with `click`.
+The FastAPI application in `apps/backend-py` currently exposes a health stub for local frontend integration. Wiki register, index, query, and evaluation remain on the Click CLI.
+
+Start the API from the repository root:
 
 ```bash
-python main.py [OPTIONS] COMMAND [ARGS]
+python -m uvicorn api:app --app-dir apps/backend-py --host 0.0.0.0 --port 8000
+```
+
+### `GET /health`
+
+Liveness check used by process monitors and the Next.js placeholder page.
+
+Preferred local URL:
+
+```bash
+curl http://localhost:8000/health
+```
+
+Successful response:
+
+```json
+{"status": "ok"}
+```
+
+| Item | Value |
+|------|-------|
+| Method | `GET` |
+| Path | `/health` |
+| Success status | `200` |
+| Success body | `{"status": "ok"}` |
+
+CORS allows the documented frontend origin `http://localhost:3000`. When `make dev` selects a fallback frontend port, it sets `FRONTEND_ORIGIN` so the health page can call the API from that origin.
+
+## CLI -- `apps/backend-py/main.py`
+
+Entry point for wiki register, list, index, query, evaluation, and removal. Built with `click`. Run commands from the repository root.
+
+Show CLI help:
+
+```bash
+python apps/backend-py/main.py [OPTIONS] COMMAND [ARGS]
 ```
 
 ### Global Options
@@ -21,8 +58,10 @@ python main.py [OPTIONS] COMMAND [ARGS]
 
 Register a new wiki.
 
+Register command:
+
 ```bash
-python main.py register <wiki_id> <name> <base_url>
+python apps/backend-py/main.py register <wiki_id> <name> <base_url>
 ```
 
 | Argument | Description |
@@ -35,16 +74,20 @@ python main.py register <wiki_id> <name> <base_url>
 
 Show all registered wikis.
 
+List command:
+
 ```bash
-python main.py list
+python apps/backend-py/main.py list
 ```
 
 #### `index`
 
 Ingest and index a registered wiki.
 
+Index command:
+
 ```bash
-python main.py index <wiki_id> [--with-summaries]
+python apps/backend-py/main.py index <wiki_id> [--with-summaries]
 ```
 
 | Argument | Description |
@@ -63,8 +106,10 @@ Note: Summary generation requires an LLM (Ollama or Claude) and adds significant
 
 Query a registered wiki with a natural language question.
 
+Query command:
+
 ```bash
-python main.py query <wiki_id> "<question>" [--top-k N] [--provider PROVIDER]
+python apps/backend-py/main.py query <wiki_id> "<question>" [--top-k N] [--provider PROVIDER]
 ```
 
 | Argument | Description |
@@ -81,8 +126,10 @@ python main.py query <wiki_id> "<question>" [--top-k N] [--provider PROVIDER]
 
 Remove a wiki and its vector collection(s).
 
+Remove command:
+
 ```bash
-python main.py remove <wiki_id>
+python apps/backend-py/main.py remove <wiki_id>
 ```
 
 | Argument | Description |
@@ -95,8 +142,10 @@ Removes the wiki from the registry and deletes its ChromaDB collection(s), summa
 
 Evaluate RAG pipeline quality against a ground-truth dataset.
 
+Eval command:
+
 ```bash
-python main.py eval <wiki_id> [--mode MODE] [--pipeline-mode MODE] [--provider PROVIDER] [options]
+python apps/backend-py/main.py eval <wiki_id> [--mode MODE] [--pipeline-mode MODE] [--provider PROVIDER] [options]
 ```
 
 | Argument | Description |
@@ -114,9 +163,81 @@ python main.py eval <wiki_id> [--mode MODE] [--pipeline-mode MODE] [--provider P
 | `--output` | Auto-generated | Write results JSON to this path |
 | `--no-mlflow` | `false` | Disable MLFlow logging |
 
+#### `analyze-quality`
+
+Compare retrieval and answer quality for paired specific and vague prompts that share the same information need and expected sources.
+
+Analyze-quality command:
+
+```bash
+python apps/backend-py/main.py analyze-quality <wiki_id> [--mode MODE] [--pipeline-mode MODE] [options]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `wiki_id` | Slug of the wiki to analyse. Pairs for other wiki IDs are ignored. |
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--dataset` | Auto-resolve | Path to paired JSONL. Defaults to `data/eval/{wiki_id}_paired.jsonl`, then the bundled config copy. |
+| `--mode` | `retrieval` | Analysis scope: `retrieval`, `generation`, or `full` |
+| `--pipeline-mode` | `naive` | Pipeline variant: `naive` or `hybrid` |
+| `--provider` | From config | RAG LLM provider |
+| `--judge-provider` | Same as provider | Judge LLM provider, used when generation scoring is requested |
+| `--top-k` | `5` | Number of chunks to retrieve |
+| `--output` | Auto-generated | Write results JSON to this path |
+
+The JSON report includes per-pair retrieval metrics, optional generation metrics, and `mean_gap` values computed as specific minus vague.
+
+#### `analyze-newcomers`
+
+Score questions from users who know nothing about the show. Scoring is deterministic and uses no LLM judge.
+
+Analyze-newcomers command:
+
+```bash
+python apps/backend-py/main.py analyze-newcomers squid-game
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--dataset` | Auto-resolve | Path to newcomer JSONL. Defaults to `data/eval/{wiki_id}_newcomer.jsonl`, then the bundled config copy. |
+| `--split` | `tune` | `tune`, `holdout`, or `all`. Use `holdout` only to measure finished work. |
+| `--provider` | From config | RAG LLM provider |
+| `--model` | From config | Override the chat model |
+| `--top-k` | `5` | Number of chunks to retrieve |
+| `--repeats` | `1` | Runs per question. Scores are averaged because answers vary between runs. |
+| `--output` | Auto-generated | Write results JSON to this path |
+| `--no-mlflow` | `false` | Disable MLFlow logging |
+
+| Metric | Meaning |
+|--------|---------|
+| `answer_pass` | The answer contains the required facts, no known wrong answer, and no citation of an avoided page. A question that needs clarifying passes only when the result sets `needs_clarification` and offers the expected options. |
+| `source_hit` | At least one acceptable page was retrieved. |
+| `mrr` | Reciprocal rank of the first acceptable page. |
+| `avoided_source_cited` | The answer cites a page it should not use, such as a spin-off. Lower is better. |
+
+#### `model-fit`
+
+Check whether candidate Ollama tags or llmfit catalog names fit this machine. Requires the optional host `llmfit` binary on `PATH`. This command reports hardware suitability only.
+
+Model-fit command:
+
+```bash
+python apps/backend-py/main.py model-fit mistral qwen2.5:7b
+```
+
+| Argument | Description |
+|----------|-------------|
+| `models` | One or more Ollama tags or llmfit catalog names |
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--max-context` | `8192` | Context cap passed to llmfit memory estimation |
+
 ---
 
-## `src/registry/registry.py`
+## `apps/backend-py/src/registry/registry.py`
 
 ### `WikiRegistry`
 
@@ -142,7 +263,7 @@ last_indexed: "2026-04-06T12:00:00+00:00"
 
 ---
 
-## `src/ingestion/mediawiki_client.py`
+## `apps/backend-py/src/ingestion/mediawiki_client.py`
 
 ### `MediaWikiClient`
 
@@ -154,7 +275,7 @@ last_indexed: "2026-04-06T12:00:00+00:00"
 
 ---
 
-## `src/ingestion/preprocessor.py`
+## `apps/backend-py/src/ingestion/preprocessor.py`
 
 | Function | Signature | Returns | Description |
 |----------|-----------|---------|-------------|
@@ -162,7 +283,7 @@ last_indexed: "2026-04-06T12:00:00+00:00"
 
 ---
 
-## `src/ingestion/ingestor.py`
+## `apps/backend-py/src/ingestion/ingestor.py`
 
 ### `Ingestor`
 
@@ -176,7 +297,7 @@ During ingestion, `extract_backlinks()` is called on raw wikitext before preproc
 
 ---
 
-## `src/indexing/vector_store.py`
+## `apps/backend-py/src/indexing/vector_store.py`
 
 ### `VectorStore`
 
@@ -192,7 +313,7 @@ During ingestion, `extract_backlinks()` is called on raw wikitext before preproc
 
 ---
 
-## `src/indexing/ollama_embedder.py`
+## `apps/backend-py/src/indexing/ollama_embedder.py`
 
 ### `OllamaEmbedder`
 
@@ -218,7 +339,7 @@ ChromaDB-compatible adapter. Implements three interfaces required by ChromaDB:
 
 ---
 
-## `src/retrieval/retriever.py`
+## `apps/backend-py/src/retrieval/retriever.py`
 
 ### `Retriever`
 
@@ -237,7 +358,7 @@ ChromaDB-compatible adapter. Implements three interfaces required by ChromaDB:
 
 ---
 
-## `src/knowledge/__init__.py`
+## `apps/backend-py/src/knowledge/__init__.py`
 
 Package initialization for knowledge extraction utilities.
 
@@ -248,7 +369,7 @@ Exports:
 
 ---
 
-## `src/knowledge/backlink_extractor.py`
+## `apps/backend-py/src/knowledge/backlink_extractor.py`
 
 Functions for extracting MediaWiki wikilinks.
 
@@ -260,7 +381,7 @@ Functions for extracting MediaWiki wikilinks.
 
 ---
 
-## `src/knowledge/summarizer.py`
+## `apps/backend-py/src/knowledge/summarizer.py`
 
 ### `WikiSummarizer`
 
@@ -285,7 +406,7 @@ Generates dense, factual summaries of wiki pages using LLM.
 
 ---
 
-## `src/knowledge/summary_store.py`
+## `apps/backend-py/src/knowledge/summary_store.py`
 
 ### `SummaryStore`
 
@@ -311,7 +432,7 @@ This enables page-level overview before diving into chunk-level details.
 
 ---
 
-## `src/knowledge/knowledge_graph.py`
+## `apps/backend-py/src/knowledge/knowledge_graph.py`
 
 ### `KnowledgeGraph`
 
@@ -342,7 +463,7 @@ Three tables: `page_metadata` (composite PK: `wiki_id, page_title`), `backlinks`
 
 ---
 
-## `src/retrieval/bm25_index.py`
+## `apps/backend-py/src/retrieval/bm25_index.py`
 
 ### `BM25Index`
 
@@ -359,7 +480,7 @@ Per-wiki sparse keyword retrieval index. Uses the `rank-bm25` library for BM25 s
 
 ---
 
-## `src/retrieval/rrf_merger.py`
+## `apps/backend-py/src/retrieval/rrf_merger.py`
 
 ### `reciprocal_rank_fusion`
 
@@ -377,7 +498,7 @@ Stateless function that merges multiple ranked result lists using RRF.
 
 ---
 
-## `src/retrieval/hybrid_retriever.py`
+## `apps/backend-py/src/retrieval/hybrid_retriever.py`
 
 ### `HybridRetriever`
 
@@ -402,7 +523,7 @@ Combines vector and BM25 retrieval via RRF. Provides the same interface as `Retr
 
 ---
 
-## `src/retrieval/query_transformer.py`
+## `apps/backend-py/src/retrieval/query_transformer.py`
 
 ### `QueryTransformer`
 
@@ -429,7 +550,7 @@ Transforms queries using LLM-powered expansion and HyDE to improve retrieval qua
 
 ---
 
-## `src/retrieval/reranker.py`
+## `apps/backend-py/src/retrieval/reranker.py`
 
 ### `LLMReranker`
 
@@ -454,7 +575,7 @@ Reranks retrieved chunks using LLM relevance scoring for improved precision.
 
 ---
 
-## `src/evaluation/`
+## `apps/backend-py/src/evaluation/`
 
 ### `EvalDataset`
 
@@ -550,11 +671,34 @@ Logs evaluation results to an MLFlow tracking server for experiment comparison.
 
 ---
 
-## `src/pipeline/rag_pipeline.py`
+### `PairedDataset`
+
+Loads JSONL rows that pair a specific prompt with a vague prompt for the same information need.
+
+**Constructor**: `PairedDataset(path: str | Path)`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `for_wiki` | `(wiki_id: str)` | `list[PairedEvalSample]` | Return pairs whose `wiki_id` matches exactly. |
+
+### `PairedQualityAnalyzer`
+
+Runs both prompts in each pair against one wiki and reports retrieval metrics, optional generation metrics, and specific-minus-vague gaps.
+
+**Constructor**: `PairedQualityAnalyzer(retrieval_evaluator=None, generation_evaluator=None)`
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `analyze` | `(dataset, wiki_id, pipeline_query_fn, pipeline_mode="naive", mode="retrieval", model="unknown", judge_model="", top_k=5)` | `QualityAnalysisReport` | Score paired prompts for one wiki. |
+| `save_results` | `(report: QualityAnalysisReport, output_path)` | `None` | Write the paired report as JSON. |
+
+---
+
+## `apps/backend-py/src/pipeline/rag_pipeline.py`
 
 ### `RAGPipeline`
 
-**Constructor**: `RAGPipeline(llm, vector_store, default_top_k=5, max_distance=None, max_context_tokens=4000, retrieval_mode="vector")`
+**Constructor**: `RAGPipeline(llm, vector_store, default_top_k=5, max_distance=None, max_context_tokens=4000, retrieval_mode=None)`
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -563,12 +707,12 @@ Logs evaluation results to an MLFlow tracking server for experiment comparison.
 | `default_top_k` | `int` | `5` | Number of chunks to retrieve |
 | `max_distance` | `float | None` | `None` | Maximum distance threshold for filtering |
 | `max_context_tokens` | `int` | `4000` | Token budget for formatted context |
-| `retrieval_mode` | `str` | `"vector"` | Retrieval mode: `"vector"` or `"hybrid"` |
+| `retrieval_mode` | `str` or `None` | `None` | Retrieval mode: `"vector"` or `"hybrid"`. `None` reads `retrieval.mode` from config. |
 | `config` | `dict or None` | `None` | Configuration override dict. When provided, reads retrieval and advanced_retrieval settings from it instead of loading from file. |
 
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|
-| `query` | `(wiki_id: str, question: str, top_k: int \| None = None, max_tokens: int = 1024, temperature: float = 0.3)` | `dict` | End-to-end RAG query. Returns `{answer, sources, usage}`. |
+| `query` | `(wiki_id: str, question: str, top_k: int \| None = None, max_tokens: int = 1024, temperature: float = 0.3)` | `dict` | End-to-end RAG query. Returns `{answer, sources, usage, evidence_quality}`. Empty retrieval returns an insufficiency answer without calling the generator. |
 
 Parameters `retrieval_mode`, `top_k`, `max_distance`, and `max_context_tokens` are loaded from `config/model_config.yaml` under the `retrieval` section if not provided explicitly.
 
@@ -594,7 +738,7 @@ Parameters `retrieval_mode`, `top_k`, `max_distance`, and `max_context_tokens` a
 
 ---
 
-## `src/llm/base.py`
+## `apps/backend-py/src/llm/base.py`
 
 ### `BaseLLM` (Abstract)
 
@@ -609,7 +753,7 @@ Raised on API failures. Attributes: `provider` (str), `status_code` (int or None
 
 ---
 
-## `src/llm/ollama_client.py`
+## `apps/backend-py/src/llm/ollama_client.py`
 
 ### `OllamaClient(BaseLLM)`
 
@@ -625,7 +769,7 @@ Validates that Ollama is running and the model is available at init time.
 
 ---
 
-## `src/llm/claude_client.py`
+## `apps/backend-py/src/llm/claude_client.py`
 
 ### `ClaudeClient(BaseLLM)`
 
@@ -638,7 +782,7 @@ Validates that Ollama is running and the model is available at init time.
 
 ---
 
-## `src/handlers/error_handler.py`
+## `apps/backend-py/src/handlers/error_handler.py`
 
 ### `ErrorCategory` (Enum)
 
@@ -657,7 +801,7 @@ Base exception. Attributes: `category` (ErrorCategory), `context` (dict).
 
 ---
 
-## `src/utils/rate_limiter.py`
+## `apps/backend-py/src/utils/rate_limiter.py`
 
 ### `RateLimiter`
 
@@ -668,7 +812,7 @@ Base exception. Attributes: `category` (ErrorCategory), `context` (dict).
 
 ---
 
-## `src/utils/token_counter.py`
+## `apps/backend-py/src/utils/token_counter.py`
 
 | Function | Signature | Returns | Description |
 |----------|-----------|---------|-------------|
@@ -677,7 +821,7 @@ Base exception. Attributes: `category` (ErrorCategory), `context` (dict).
 
 ---
 
-## `src/utils/cache.py`
+## `apps/backend-py/src/utils/cache.py`
 
 ### `DiskCache`
 
@@ -692,7 +836,7 @@ Default TTL: 24 hours. Default path: `data/cache/`.
 
 ---
 
-## `src/utils/logger.py`
+## `apps/backend-py/src/utils/logger.py`
 
 | Function | Signature | Returns | Description |
 |----------|-----------|---------|-------------|
