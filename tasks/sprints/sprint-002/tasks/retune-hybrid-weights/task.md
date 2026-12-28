@@ -32,7 +32,7 @@ Squid-game hybrid weights are chosen from measured paired retrieval, not from an
 
 ## Status
 
-`review`
+`done`
 
 ## Outcome
 

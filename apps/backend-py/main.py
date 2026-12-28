@@ -636,8 +636,10 @@ def remove(wiki_id: str) -> None:
 
 from src.evaluation.cli import register_quality_commands  # noqa: E402
 from src.evaluation.model_fit_cli import register_model_fit_command  # noqa: E402
+from src.evaluation.newcomer_cli import register_newcomer_command  # noqa: E402
 
 register_quality_commands(cli)
+register_newcomer_command(cli)
 register_model_fit_command(cli)
 
 

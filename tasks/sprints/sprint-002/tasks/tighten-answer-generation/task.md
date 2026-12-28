@@ -34,7 +34,7 @@ When the right page is retrieved, the answer states the asked fact first, withou
 
 ## Status
 
-`review`
+`done`
 
 ## Outcome
 

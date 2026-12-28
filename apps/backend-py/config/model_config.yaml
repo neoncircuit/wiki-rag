@@ -78,6 +78,33 @@ evaluation:
 # top-level section.  Missing keys fall through to global defaults.
 wikis:
   squid-game:
+    # Seasons of the main series, checked against the indexed wiki pages.
+    # Notes say what a season covers. They must not name winners or other answers.
+    # Set ends_before_winner when a season stops before its competition finishes.
+    series:
+      seasons:
+        1:
+          label: "33rd Games, 2020"
+          pages: ["Season 1 (Squid Game)", "33rd Squid Game"]
+          note: "Season 1 shows the whole 33rd Squid Game, held in 2020, so its winner is the season's winner."
+        2:
+          label: "start of the 37th Games, 2024"
+          pages: ["Season 2 (Squid Game)", "37th Squid Game"]
+          note: "Season 2 shows only the first part of the 37th Squid Game, held in 2024."
+          ends_before_winner: true
+        3:
+          label: "rest of the 37th Games, 2024"
+          pages: ["Season 3 (Squid Game)", "37th Squid Game"]
+          note: "Season 3 shows the rest of the 37th Squid Game, held in 2024, so the winner of those games is the winner of season 3."
+      spin_off_terms: ["the challenge", "reality show", "reality series", "reality competition", "spin-off", "spinoff", "squid game america", "squid game: america", "american version", "american remake", "us version"]
+      spin_off_titles: ["The Challenge", "(USA)", "Squid Game: America"]
+    # Plain explanations of wiki terms, checked against the indexed wiki pages.
+    glossary:
+      "33rd Squid Game": "the 2020 competition shown in season 1"
+      "37th Squid Game": "the 2024 competition shown in seasons 2 and 3"
+      "Front Man": "the masked person who oversees the games"
+      "Pink Guards": "the masked staff who enforce the rules"
+      "dalgona": "a Korean honeycomb candy"
     retrieval:
       mode: "hybrid"
       hybrid:

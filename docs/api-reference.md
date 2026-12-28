@@ -189,6 +189,34 @@ python apps/backend-py/main.py analyze-quality <wiki_id> [--mode MODE] [--pipeli
 
 The JSON report includes per-pair retrieval metrics, optional generation metrics, and `mean_gap` values computed as specific minus vague.
 
+#### `analyze-newcomers`
+
+Score questions from users who know nothing about the show. Scoring is deterministic and uses no LLM judge.
+
+Analyze-newcomers command:
+
+```bash
+python apps/backend-py/main.py analyze-newcomers squid-game
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--dataset` | Auto-resolve | Path to newcomer JSONL. Defaults to `data/eval/{wiki_id}_newcomer.jsonl`, then the bundled config copy. |
+| `--split` | `tune` | `tune`, `holdout`, or `all`. Use `holdout` only to measure finished work. |
+| `--provider` | From config | RAG LLM provider |
+| `--model` | From config | Override the chat model |
+| `--top-k` | `5` | Number of chunks to retrieve |
+| `--repeats` | `1` | Runs per question. Scores are averaged because answers vary between runs. |
+| `--output` | Auto-generated | Write results JSON to this path |
+| `--no-mlflow` | `false` | Disable MLFlow logging |
+
+| Metric | Meaning |
+|--------|---------|
+| `answer_pass` | The answer contains the required facts, no known wrong answer, and no citation of an avoided page. A question that needs clarifying passes only when the result sets `needs_clarification` and offers the expected options. |
+| `source_hit` | At least one acceptable page was retrieved. |
+| `mrr` | Reciprocal rank of the first acceptable page. |
+| `avoided_source_cited` | The answer cites a page it should not use, such as a spin-off. Lower is better. |
+
 #### `model-fit`
 
 Check whether candidate Ollama tags or llmfit catalog names fit this machine. Requires the optional host `llmfit` binary on `PATH`. This command reports hardware suitability only.

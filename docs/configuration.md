@@ -521,6 +521,90 @@ Skip MLFlow logging:
 python apps/backend-py/main.py eval squid-game --no-mlflow
 ```
 
+### Season mapping
+
+The optional `series` section of a wiki's overrides maps seasons to wiki pages. Copy page titles exactly as indexed.
+
+```yaml
+wikis:
+  my-wiki:
+    series:
+      seasons:
+        1:
+          label: "First Tournament, 2020"
+          pages: ["Season 1", "First Tournament"]
+          note: "Season 1 shows the First Tournament."
+          ends_before_winner: false
+      spin_off_terms: ["the reality show"]
+      spin_off_titles: ["(Reality Show)"]
+```
+
+| Key | Purpose |
+| --- | --- |
+| `label` | Short plain description shown when the user must choose a season. Optional |
+| `pages` | Page titles describing the season, most important first |
+| `note` | What the season covers. Do not name winners or other answers |
+| `ends_before_winner` | `true` when the season stops before its competition finishes. Default `false` |
+| `spin_off_terms` | Phrases in a question that name a spin-off |
+| `spin_off_titles` | Title fragments of spin-off pages, left out unless a spin-off is named |
+
+```mermaid
+flowchart LR
+    C[series section] --> L[SeasonCatalog]
+    Q[Question] --> L
+    L --> P[Season pages]
+    L --> N[Prompt note]
+```
+
+### Glossary
+
+The optional `glossary` section of a wiki's overrides explains wiki terms. When an answer uses a term that the question did not, the explanation is added below the answer.
+
+```yaml
+wikis:
+  my-wiki:
+    glossary:
+      "First Tournament": "the 2020 competition shown in season 1"
+```
+
+```mermaid
+flowchart LR
+    G[glossary section] --> E[explain_terms]
+    A[Generated answer] --> E
+    E --> R[Answer with explanations]
+```
+
+### Newcomer question evaluation
+
+Newcomer datasets live at `data/eval/{wiki_id}_newcomer.jsonl`, with a bundled fallback in `apps/backend-py/config/eval/`. Each row is marked `tune` or `holdout`. Use `tune` rows while developing. Never change retrieval, prompts or configuration in response to an individual `holdout` result.
+
+```mermaid
+flowchart LR
+    A[Newcomer JSONL] --> B{Split}
+    B -->|tune| C[Develop and inspect answers]
+    B -->|holdout| D[Measure finished work]
+    C --> E[Deterministic scoring]
+    D --> E
+    E --> F[Results JSON]
+    E --> G[(MLFlow)]
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `id`, `wiki_id`, `category`, `question` | Yes | Identity, topic label and question text |
+| `split` | Yes | `tune` or `holdout` |
+| `expected_behavior` | Yes | `answer` or `clarify` |
+| `expected_sources` | Yes | Acceptable page titles; any one is enough. Empty for `clarify`. |
+| `must_include` | Yes | Phrases the answer must contain. Separate alternatives with a vertical bar. |
+| `must_not_include` | No | Phrases that show a wrong answer |
+| `avoid_sources` | No | Title fragments of pages the answer must not cite |
+
+Full measurement with three runs per question:
+
+```bash
+python apps/backend-py/main.py analyze-newcomers squid-game --split all --repeats 3
+```
+
 ### Paired quality analysis
 
 Paired datasets live at `data/eval/{wiki_id}_paired.jsonl`. If that file is absent, the CLI falls back to the bundled `apps/backend-py/config/eval/{wiki_id}_paired.jsonl`. Each row must include `wiki_id`, `specific_question`, `vague_question`, and `expected_sources`. Optional generation fields are `expected_answer`, `key_facts`, and `entity_pairs`. The bundled squid-game file includes character pairs plus edition pairs for the 33rd and 37th Squid Games, covering games played, winners, and differences between those editions. Expected page titles must match indexed wiki titles such as `33rd Squid Game` and `37th Squid Game`.

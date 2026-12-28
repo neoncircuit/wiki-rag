@@ -39,7 +39,11 @@ class MLFlowTracker:
         self.experiment_name = experiment_name
         self.tracking_uri = tracking_uri
 
-    def log_run(self, report: EvaluationReport) -> str | None:
+    def log_run(
+        self,
+        report: EvaluationReport,
+        extra_params: dict[str, str | int] | None = None,
+    ) -> str | None:
         """Log an evaluation report to MLFlow.
 
         Logs parameters (wiki, model, pipeline mode), per-query
@@ -47,6 +51,7 @@ class MLFlowTracker:
 
         Args:
             report: The evaluation report to log.
+            extra_params: Additional run parameters, such as the dataset hash.
 
         Returns:
             The MLFlow run ID, or ``None`` if MLFlow is not available.
@@ -72,6 +77,7 @@ class MLFlowTracker:
                     "model": report.model,
                     "judge_model": report.judge_model,
                     "num_samples": report.num_samples,
+                    **(extra_params or {}),
                 }
             )
 
@@ -83,6 +89,10 @@ class MLFlowTracker:
                     mlflow.log_metric(f"{difficulty}_{metric_name}", value)
 
             for i, q in enumerate(report.per_query_results):
+                if "scores" in q:
+                    for key, val in q["scores"].items():
+                        mlflow.log_metric(f"q_{q['id']}_{key}", float(val))
+                    continue
                 prefix = f"q{i}"
                 for key in ("source_recall", "source_precision", "mrr"):
                     val = q.get("retrieval", {}).get(key, 0.0)

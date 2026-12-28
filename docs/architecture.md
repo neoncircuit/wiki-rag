@@ -252,6 +252,11 @@ graph TD
     pipeline --> agent["apps/backend-py/src/pipeline/agent"]
     pipeline --> edition["apps/backend-py/src/pipeline/edition_scope"]
     pipeline --> yearscope["apps/backend-py/src/pipeline/year_scope"]
+    pipeline --> plainlanguage["apps/backend-py/src/pipeline/plain_language"]
+    pipeline --> clarification["apps/backend-py/src/pipeline/clarification"]
+    clarification --> seasoncatalog
+    pipeline --> seasonscope["apps/backend-py/src/pipeline/season_scope"]
+    seasonscope --> seasoncatalog["apps/backend-py/src/pipeline/season_catalog"]
 
     retriever --> vstore
     hybrid --> retriever
@@ -669,6 +674,8 @@ The evaluation framework provides automated quality assessment of the RAG pipeli
 | `PipelineEvaluator` | `apps/backend-py/src/evaluation/` | Orchestrates end-to-end evaluation runs |
 | `MLFlowTracker` | `apps/backend-py/src/evaluation/` | Logs evaluation results to MLFlow |
 | `PairedDataset` | `apps/backend-py/src/evaluation/` | Loads specific/vague prompt pairs for one information need |
+| `NewcomerDataset` | `apps/backend-py/src/evaluation/` | Loads newcomer questions split into `tune` and `holdout` |
+| `analyze_newcomers` | `apps/backend-py/src/evaluation/` | Scores newcomer answers without an LLM judge |
 | `PairedQualityAnalyzer` | `apps/backend-py/src/evaluation/` | Compares retrieval and answer quality across paired prompts |
 | `model_fit` helper | `apps/backend-py/src/evaluation/` | Optional host `llmfit` wrapper for hardware suitability only |
 
@@ -794,6 +801,72 @@ Paired retrieval and generation analysis:
 ```bash
 python apps/backend-py/main.py analyze-quality squid-game --mode full
 ```
+
+### Season scoping
+
+Newcomers ask about seasons, while a wiki may describe events by another name. `SeasonCatalog` reads the season mapping from the `series` section of the per-wiki configuration. Wikis without that section are unaffected.
+
+```mermaid
+flowchart TD
+    Q[Question] --> SP{Names a spin-off?}
+    SP -->|Yes| N[Normal retrieval, all pages]
+    SP -->|No| F[Leave out spin-off pages]
+    F --> S{Names a season?}
+    S -->|No| V[Existing edition, year and vague handling]
+    S -->|Yes| K[Keep the season in every retrieval query]
+    K --> P[Put the opening of each configured season page first]
+    P --> G[Add the season note to the prompt]
+    G --> A[Generate answer]
+    V --> A
+    N --> A
+```
+
+- A season number that does not exist uses the latest season's pages.
+- A question that names an edition is handled by edition scoping instead.
+- `ends_before_winner` stops the winner of a competition being reported as the winner of an earlier season.
+
+### Clarifying questions
+
+A question that points at an event without naming it, such as "Who won the first one?", gets a question back that lists the configured seasons. No retrieval or model call is made, and the result has `needs_clarification` set to `True`.
+
+```mermaid
+flowchart TD
+    Q[Question] --> N{Names a season, edition or year?}
+    N -->|Yes| A[Answer normally]
+    N -->|No| U{Points at an unnamed event?}
+    U -->|No| A
+    U -->|Yes| O{At least two seasons configured and no spin-off named?}
+    O -->|Yes| C[Ask which one, listing the seasons]
+    O -->|No| Y{Uses a phrase such as that year?}
+    Y -->|Yes| G[General message asking for the edition or year]
+    Y -->|No| A
+```
+
+- Detection uses wording rules. Phrases such as "the first game" and "the last one alive" are answered normally.
+- The system does not remember earlier questions, so the reply asks the user to repeat the question with the season.
+- The retrieval agent does not use clarifying questions or season scoping.
+
+### Plain-language answers
+
+```mermaid
+flowchart TD
+    Q[Question] --> L{Asks for a list of people?}
+    L -->|Yes| N[Add a note: name everyone supported, say others may be missing]
+    L -->|No| G[Generate answer]
+    N --> G
+    G --> T{Answer uses a glossary term the user did not write?}
+    T -->|Yes| E[Add the explanation below the answer]
+    T -->|No| R[Return answer]
+    E --> R
+```
+
+Explanations come from the per-wiki `glossary` and are added after generation. This way they cannot distract the model, and they appear every time a term is used.
+
+### Evaluation and expansion lessons
+
+- Phrase rules can pass a wrong answer that hedges, such as "Player 222 won, but the games are unfinished". Read a sample of passing answers before trusting a score.
+- Hold back some evaluation questions and never tune against them. Expansion phrases chosen from the evaluation questions raise scores without improving unseen wording.
+- Query expansion must keep qualifiers such as season, edition and year. Replacing the whole question with an expansion term can retrieve a confident answer about the wrong series.
 
 ### Hardware suitability versus RAG quality
 

@@ -1,9 +1,9 @@
-# Current Sprint: `sprint-002`
+# Current Sprint: `sprint-003`
 
-**Sprint:** `sprint-002`
+**Sprint:** `sprint-003`
 **Status:** `ACTIVE`
-**Dates:** 2026-12-27 → 2027-01-10
-**Goal:** Vague questions retrieve and answer as reliably as their specific counterparts.
+**Dates:** 2026-12-28 → 2027-01-11
+**Goal:** A user who has never seen the show can ask in everyday terms and get a correct answer, or a clarifying question that teaches them the options.
 
 > `Status: IDLE` means no sprint is running — do not invent scope.
 > `Status: ACTIVE` means work the tasks listed below.
@@ -12,23 +12,57 @@
 
 Each entry maps to a folder in `tasks/active/`.
 
-- [ ] Fix query rewrite (`active/fix-query-rewrite/`)
-- [ ] Resolve vague entities (`active/resolve-vague-entities/`)
-- [ ] Retune hybrid weights (`active/retune-hybrid-weights/`)
-- [ ] Tighten answer generation (`active/tighten-answer-generation/`)
-- [ ] Rerun quality analysis (`active/rerun-quality-analysis/`)
-- [ ] Fix remaining vague misses (`active/fix-remaining-vague-misses/`)
+- [x] Build newcomer evaluation set (`active/newcomer-eval-set/`) (awaiting review)
+- [x] Scope season questions (`active/season-scope/`) (awaiting review)
+- [x] Ask guided clarifying questions (`active/guided-clarification/`) (awaiting review)
+- [x] Explain wiki terms plainly (`active/plain-language-answers/`) (awaiting review)
+- [x] Rerun model comparison (`active/rerun-model-comparison/`) (awaiting review)
+
+## Evidence
+
+Twelve newcomer questions were run live on 2026-12-28 (mistral, hybrid retrieval). Seven were acceptable. The rest:
+
+| Question | Result | Cause |
+| --- | --- | --- |
+| Who won season 1? | "Mai", winner of the reality show *The Challenge* | `who won` is replaced by `Squid Games winner`, so "season 1" never reaches retrieval |
+| Who won season 2? | Claims there is no information about a second season | Same |
+| What happened in season 2? | Describes minor players 163 and 092 | `Season 2 (Squid Game)` is not retrieved |
+| Who dies in season 3? | Names one minor player as if complete | `Season 3 (Squid Game)` is not retrieved |
+| Who won the first one? | "Unknown", with no guidance | Ambiguous between first season and first edition |
+
+Two further gaps:
+
+- Newcomers say "season"; the wiki says "33rd Squid Game". Code handles editions and years, but not seasons.
+- Phrases in `lexical_expand.py` closely match the paired evaluation questions, so vague recall of 0.933 probably overstates results on unseen wording.
+
+## Proposed Flow
+
+```mermaid
+flowchart TD
+    Q[User question] --> S{Names a season, edition or year?}
+    S -->|Season| M[Resolve to main-series season page and its edition]
+    S -->|Edition or year| E[Existing edition and year scoping]
+    S -->|Neither| A{Could mean several events?}
+    A -->|Yes| C[Ask which one, listing the options in plain words]
+    A -->|No| V[Existing vague-question handling]
+    M --> R[Retrieve within wiki_id]
+    E --> R
+    V --> R
+    R --> G[Answer, explaining wiki terms on first use]
+```
 
 ## Constraints
 
 Rules that apply to every task in this sprint.
 
-- No full dashboard console.
-- Wiki isolation is preserved by `wiki_id`.
+- Order: `newcomer-eval-set`, `season-scope`, then `guided-clarification` and `plain-language-answers`, then `rerun-model-comparison`.
+- Held-back questions are never used for tuning.
+- Paired specific recall stays at 1.000 and vague recall does not fall below 0.933.
+- Wiki isolation is preserved by `wiki_id`; squid-game specifics live in per-wiki configuration.
 - Tests stay offline and use fakes.
 - Do not read `.env` or `.env.local`.
-- Do not git commit.
-- Keep query-quality changes only if vague metrics or live vague answers improve without wrecking specific answers.
+- The human decides when to commit.
+- Out of scope: conversation memory, spoiler protection, dashboard console.
 
 ## Blockers
 
@@ -40,11 +74,7 @@ Anything preventing progress. Add an entry the moment a task is blocked.
 
 Mid-sprint calls worth remembering. One line each.
 
-- 2026-12-27: User approved sprint-002. Vague questions should retrieve and answer as reliably as their specific counterparts.
-- Baseline paired retrieval `data/eval/results/paired_20261227_153637.json`: specific recall 0.700, vague recall 0.400, gap 0.300; specific MRR 0.550, vague MRR 0.175, gap 0.375.
-- Final retrieval rerun `data/eval/results/paired_sprint002_final_retrieval.json`: specific recall 1.000, vague recall 0.500, gap 0.500; specific MRR 0.833, vague MRR 0.208, gap 0.625.
-- squid-game hybrid weights changed from vector 0.0 / BM25 1.0 to 1.0 / 1.0 after paired measurement.
-- Remaining-miss retrieval rerun `data/eval/results/paired_sprint002_remaining_misses_retrieval.json`: specific recall 1.000, vague recall 1.000; specific MRR 0.733, vague MRR 0.853.
+- 2026-12-28: User approved sprint-003 as drafted. Sprint-002 closed with one task carried over.
 
 ## Agent Instructions
 
@@ -52,8 +82,8 @@ Mid-sprint calls worth remembering. One line each.
 2. Work **only** on tasks listed under "Sprint Tasks".
 3. Track progress in `tasks/active/<task-slug>/task.md`; keep scratch context in `notes.md`.
 4. On completion: fill in the task's `Outcome`, move the folder to
-   `tasks/sprints/sprint-002/tasks/<task-slug>/`, tick the entry here, and log it in
-   `tasks/sprints/sprint-002/completed.md`.
+   `tasks/sprints/sprint-003/tasks/<task-slug>/`, tick the entry here, and log it in
+   `tasks/sprints/sprint-003/completed.md`.
 5. Do **not** pull work from `tasks/todo.md` unless explicitly told to.
 6. Add blockers here immediately; do not work around them silently.
 7. At sprint close, write the retrospective before starting anything new.

@@ -10,15 +10,23 @@ import yaml
 
 from src.indexing.vector_store import VectorStore
 from src.llm.base import BaseLLM
+from src.pipeline.clarification import clarifying_question
 from src.pipeline.edition_scope import (
-    AMBIGUOUS_EDITION_ANSWER,
     edition_prompt_note,
     edition_retrieval_queries,
-    is_ambiguous_edition_question,
+    named_editions,
     prefer_named_edition_chunks,
     question_targets_edition,
 )
+from src.pipeline.plain_language import explain_terms, list_note, load_glossary
 from src.pipeline.query_retrieval import build_retrieval_queries, retrieve_for_queries, retrieve_with_retry
+from src.pipeline.season_catalog import SeasonCatalog
+from src.pipeline.season_scope import (
+    SpinOffFilter,
+    prefer_season_chunks,
+    season_prompt_note,
+    season_queries,
+)
 from src.pipeline.vague_resolution import resolve_vague_retrieval
 from src.pipeline.year_scope import (
     prefer_year_competition_chunks,
@@ -169,6 +177,10 @@ class RAGPipeline:
         self._expansion_count = advanced_config.get("query_transformation", {}).get("expansion_count", 3)
 
         self._llm = llm
+        self._vector_store = vector_store
+        self._default_top_k = effective_top_k
+        self._season_catalog = SeasonCatalog.from_config(config)
+        self._glossary = load_glossary(config)
         self._max_context_tokens = effective_context_tokens
         self._templates = _load_prompt_templates()
         self._query_transformer = None
@@ -255,13 +267,22 @@ class RAGPipeline:
               metadata (``page_title``, ``page_url``, ``distance``).
             - ``usage`` (dict, optional): Token usage from the LLM.
             - ``evidence_quality`` (str): ``empty``, ``weak``, or ``ok``.
+            - ``needs_clarification`` (bool, optional): ``True`` when ``answer``
+              asks the user which event they mean.
         """
         logger.info("RAG query for wiki '%s': %s", wiki_id, question[:80])
 
-        if is_ambiguous_edition_question(question):
-            logger.info("Ambiguous edition question for wiki '%s'; asking for a named edition", wiki_id)
+        seasons = [] if named_editions(question) else self._season_catalog.requested(question)
+        retriever = self._retriever
+        if self._season_catalog.spin_off_titles and not self._season_catalog.names_spin_off(question):
+            retriever = SpinOffFilter(retriever, self._season_catalog.spin_off_titles, self._default_top_k)
+
+        clarification = clarifying_question(question, self._season_catalog)
+        if clarification:
+            logger.info("Ambiguous question for wiki '%s'; asking which event is meant", wiki_id)
             return {
-                "answer": AMBIGUOUS_EDITION_ANSWER,
+                "answer": clarification,
+                "needs_clarification": True,
                 "sources": [],
                 "evidence_quality": "empty",
                 "retrieval_retried": False,
@@ -276,11 +297,12 @@ class RAGPipeline:
             expansion_count=self._expansion_count,
             rewrite_underspecified=self._enable_query_rewrite,
         )
+        queries = season_queries(queries, seasons)
         for edition_query in edition_retrieval_queries(question) + year_retrieval_queries(question):
             if edition_query not in queries:
                 queries.append(edition_query)
         chunks, retried = retrieve_with_retry(
-            retriever=self._retriever,
+            retriever=retriever,
             wiki_id=wiki_id,
             question=question,
             queries=queries,
@@ -290,7 +312,7 @@ class RAGPipeline:
             retry_on_weak=self._retry_on_weak,
         )
         chunks = resolve_vague_retrieval(
-            retriever=self._retriever,
+            retriever=retriever,
             wiki_id=wiki_id,
             question=question,
             chunks=chunks,
@@ -299,7 +321,7 @@ class RAGPipeline:
         )
         scope_queries = edition_retrieval_queries(question) + year_retrieval_queries(question)
         if scope_queries:
-            edition_chunks = retrieve_for_queries(self._retriever, wiki_id, scope_queries, top_k)
+            edition_chunks = retrieve_for_queries(retriever, wiki_id, scope_queries, top_k)
             merged_chunks: list[dict[str, Any]] = []
             seen_chunks: set[str] = set()
             for chunk in edition_chunks + chunks:
@@ -313,6 +335,12 @@ class RAGPipeline:
                 chunks = prefer_named_edition_chunks(question, merged_chunks, top_k)
             elif question_targets_year_competition(question):
                 chunks = prefer_year_competition_chunks(question, merged_chunks, top_k)
+
+        if seasons:
+            titles = [title for season in seasons for title in season.pages]
+            page_chunks = self._vector_store.get_page_chunks(wiki_id, titles)
+            chunks = prefer_season_chunks(seasons, page_chunks, chunks, top_k or self._default_top_k)
+            logger.info("Season scope for wiki '%s': %s", wiki_id, [season.number for season in seasons])
 
         if self._reranker and chunks:
             logger.info("Reranking %d candidates", len(chunks))
@@ -344,7 +372,7 @@ class RAGPipeline:
         context_tokens = count_tokens(context)
         logger.info("Formatted context: %d tokens (%d chunks)", context_tokens, len(chunks))
 
-        prompt = self._build_prompt(question, context, evidence_quality)
+        prompt = self._build_prompt(question, context, evidence_quality, season_prompt_note(seasons))
         system_prompt = self._templates.get("rag_system_prompt", _DEFAULT_SYSTEM_PROMPT)
 
         result = self._llm.generate_with_sources(
@@ -354,19 +382,21 @@ class RAGPipeline:
             temperature=temperature,
         )
 
+        answer = explain_terms(result["response"], question, self._glossary)
+
         if self._feedback_loop:
             try:
                 self._feedback_loop.record_interaction(
                     query=question,
                     wiki_id=wiki_id,
-                    answer=result["response"],
+                    answer=answer,
                     sources=sources,
                 )
             except Exception as exc:
                 logger.warning("Feedback recording failed: %s", exc)
 
         return {
-            "answer": result["response"],
+            "answer": answer,
             "sources": sources,
             "usage": result.get("usage"),
             "evidence_quality": evidence_quality,
@@ -414,21 +444,26 @@ class RAGPipeline:
 
         return "\n\n---\n\n".join(parts)
 
-    def _build_prompt(self, question: str, context: str, evidence_quality: str = "ok") -> str:
+    def _build_prompt(self, question: str, context: str, evidence_quality: str = "ok", season_note: str = "") -> str:
         """Build the user prompt from the question and retrieved context.
 
         Args:
             question: The user's natural language question.
             context: Formatted context string.
             evidence_quality: ``ok`` or ``weak``.
+            season_note: Explanation of the seasons the question is about.
 
         Returns:
             The complete user prompt.
         """
         evidence_note = WEAK_EVIDENCE_NOTE if evidence_quality == "weak" else PARTIAL_EVIDENCE_NOTE
-        edition_note = edition_prompt_note(question)
-        if edition_note:
-            evidence_note = f"{evidence_note} {edition_note}"
+        notes = [
+            evidence_note,
+            edition_prompt_note(question),
+            season_note,
+            list_note(question),
+        ]
+        evidence_note = " ".join(note for note in notes if note)
         template = self._templates.get("rag_user_prompt")
 
         if template:

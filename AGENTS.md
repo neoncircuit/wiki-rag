@@ -68,7 +68,7 @@ wiki-rag/
 │   ├── main.py                      Click CLI entry point
 │   ├── api.py                       FastAPI / Uvicorn entry point
 │   ├── requirements.txt             Python runtime, test, and lint dependencies
-│   ├── config/                      Model, prompt, logging, demo wiki YAML, and paired eval JSONL
+│   ├── config/                      Model, prompt, logging, demo wiki YAML, and paired and newcomer eval JSONL
 │   ├── src/                         Backend packages, including src/api for GET /health
 │   └── tests/                       Offline unit tests
 ├── apps/frontend-ts/                Next.js TypeScript shell; HTTP client of the Python API only

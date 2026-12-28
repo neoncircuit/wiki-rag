@@ -299,6 +299,39 @@ class VectorStore:
         except Exception:
             return None
 
+    def get_page_chunks(self, wiki_id: str, titles: list[str]) -> list[dict[str, Any]]:
+        """Fetch every chunk of the named pages from a wiki's collection.
+
+        Args:
+            wiki_id: The wiki slug.
+            titles: Exact page titles.
+
+        Returns:
+            Chunk dicts with ``text`` and ``metadata``.  Pages that are not
+            indexed are skipped.
+
+        Raises:
+            WikiRagError: If the collection does not exist.
+        """
+        if not titles:
+            return []
+        collection_name = self._collection_name(wiki_id)
+        try:
+            collection = self._client.get_collection(
+                name=collection_name,
+                embedding_function=self._embedding_function,
+            )
+        except Exception as exc:
+            raise WikiRagError(
+                f"Collection '{collection_name}' does not exist. Has wiki '{wiki_id}' been indexed?",
+                category=ErrorCategory.VALIDATION,
+            ) from exc
+        result = collection.get(where={"page_title": {"$in": titles}}, include=["documents", "metadatas"])
+        return [
+            {"text": doc, "metadata": meta or {}}
+            for doc, meta in zip(result["documents"], result["metadatas"], strict=True)
+        ]
+
     def get_all_chunks(self, wiki_id: str, collection_name: str = None) -> list[dict[str, Any]]:
         """Extract all chunks from a wiki's collection for re-indexing.
 

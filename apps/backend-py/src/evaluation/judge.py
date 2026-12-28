@@ -71,7 +71,7 @@ class LLMJudge(BaseJudge):
         llm: The LLM instance used for judging.
     """
 
-    _SCORE_PATTERN = re.compile(r"[Ss]core[\s]*[:=]?\s*(\d+)")
+    _SCORE_PATTERN = re.compile(r"[Ss]core[\"']?\s*[:=]?\s*(\d+)")
     _MAX_SCORE = 10
 
     def __init__(self, llm: BaseLLM) -> None:

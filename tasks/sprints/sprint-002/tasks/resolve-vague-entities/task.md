@@ -33,7 +33,7 @@ Underspecified questions such as `Who is the main character?` are rewritten or e
 
 ## Status
 
-`review`
+`done`
 
 ## Outcome
 

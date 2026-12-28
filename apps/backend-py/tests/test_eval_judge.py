@@ -45,6 +45,13 @@ class TestLLMJudge:
         result = judge.score("relevance", question="Q", generated_answer="A")
         assert result.score == 7
 
+    @pytest.mark.parametrize(
+        "reply", ['```json\n{"score": 7, "reasoning": "Good"}\n```', '{"score": 7, "reasoning": "Cut off mid sen']
+    )
+    def test_reads_score_from_fenced_or_truncated_json(self, mock_llm: MagicMock, reply: str) -> None:
+        mock_llm.generate.return_value = reply
+        assert LLMJudge(llm=mock_llm).score("relevance", question="Q", generated_answer="A").score == 7
+
     def test_clamps_score_above_10(self, mock_llm: MagicMock) -> None:
         mock_llm.generate.return_value = json.dumps({"score": 15, "reasoning": "Too high"})
         judge = LLMJudge(llm=mock_llm)

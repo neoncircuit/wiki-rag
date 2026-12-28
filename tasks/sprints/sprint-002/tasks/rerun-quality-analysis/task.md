@@ -31,7 +31,7 @@ Paired quality analysis is rerun after the sprint changes and compared with the 
 
 ## Status
 
-`review`
+`done`
 
 ## Outcome
 
