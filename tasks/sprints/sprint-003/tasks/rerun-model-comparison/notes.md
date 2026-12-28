@@ -41,9 +41,9 @@ Keep `mistral`. The gap to `gemma3:4b` is about one question and changes directi
 From `apps/backend-py`, for each model:
 
 ```bash
-python ../../tasks/active/rerun-model-comparison/compare.py generate mistral
+python ../../tasks/sprints/sprint-003/tasks/rerun-model-comparison/compare.py generate mistral
 ```
 
 ```bash
-python ../../tasks/active/rerun-model-comparison/compare.py judge mistral
+python ../../tasks/sprints/sprint-003/tasks/rerun-model-comparison/compare.py judge mistral
 ```
