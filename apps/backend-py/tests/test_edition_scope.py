@@ -65,6 +65,22 @@ class TestNamedEditions:
         assert queries == ["37th Squid Game competition"]
         assert "33rd Squid Game competition" not in queries
 
+    def test_ordinals_in_season_questions_are_not_editions(self) -> None:
+        for question in (
+            "Who won the 2nd season?",
+            "What happens in the 2nd and 3rd seasons?",
+            "What were the 2nd season games?",
+            "Who was the 2nd player to die in season 1?",
+            "What was the 3rd game in S2?",
+        ):
+            assert named_editions(question) == [], question
+            assert edition_retrieval_queries(question) == [], question
+
+    def test_named_games_stay_editions_beside_a_season(self) -> None:
+        assert named_editions("Is the 37th Squid Game shown in season 2?") == ["37th"]
+        assert named_editions("Which season shows the 33rd games?") == ["33rd"]
+        assert named_editions("Who won the 33rd?") == ["33rd"]
+
     def test_comparison_queries_include_both_named_editions(self) -> None:
         queries = edition_retrieval_queries("How did the 33rd Squid Game differ from the 37th Squid Game?")
         assert "33rd Squid Game competition" in queries

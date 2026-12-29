@@ -16,15 +16,38 @@ The five sprint-003 tasks, already on `master`, have a verdict from someone who 
 
 ## Acceptance Criteria
 
-- [ ] `review.md` in this folder gives a verdict and findings for each of the five tasks.
-- [ ] Each finding has a severity and a location.
-- [ ] Blocking findings are fixed or listed as blockers in `current_sprint.md`.
+- [x] `review.md` in this folder gives a verdict and findings for each of the five tasks.
+- [x] Each finding has a severity and a location.
+- [x] Blocking findings are fixed or listed as blockers in `current_sprint.md`.
 
 ## Status
 
-`todo`
+`done`
 
 ## Outcome
 
-Fill in when the task closes. What actually happened, and what would a future
-reader need to know? This is the raw material for the sprint retrospective.
+Reviewed on 2026-12-29 by a separate AI agent that did not write the code. Overall verdict:
+`CHANGES REQUESTED`, with one Blocking finding and nine Warnings in `review.md`.
+
+The session that wrote the code briefed the reviewer and then checked its findings. It reproduced
+finding 1 and both spin-off cases in finding 3 live (three of three runs each), and findings 4, 7, 8
+and 10 at code level. Saved answers confirm findings 2 and 6, one missed number in finding 9, and
+examples in finding 5. The corrected score table was not rechecked. No verdict was changed.
+
+### Finding 1 fixed on 2026-12-29
+
+Beside a season, `named_editions` now accepts an ordinal only if it describes the event, as in "33rd
+Squid Game". New tests in `test_edition_scope.py` and `test_season_scope.py` failed before the fix. The
+fix has not been independently reviewed.
+
+| Question, `mistral`, ten runs | Before | After |
+| --- | --- | --- |
+| Who won the 2nd season? | 37th games winner given as the season's winner: 10 | Says no one has won by the end of season 2: 10. Four of these also name the later winner |
+| Who won the 3rd season? | Winner of the unrelated 3rd games: 10 | Names the correct winner: 5, one of them also claiming Seong Gi-hun won. Wrongly names only Seong Gi-hun: 5 |
+
+"Who won the 1st season?" named Seong Gi-hun in three of three runs after the fix. The season 3
+error is a separate weakness: "Who won season 3?" and "Who won the third season?", which this fix does
+not affect, were wrong in 17 of 20 runs. It is recorded in `fix-story-answers`. No question in either
+evaluation file is read differently, so those scores were not rerun.
+
+The nine Warnings are open, so the folder stays in `active/`.

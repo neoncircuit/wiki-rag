@@ -110,7 +110,16 @@ def test_prefer_season_chunks_puts_openings_first() -> None:
     assert _titles(result) == ["Season 1", "Event A", "X"]
 
 
-@pytest.mark.parametrize(("question", "scoped"), [("who won season 2", True), ("who won season 2 of The Quiz", False)])
+@pytest.mark.parametrize(
+    ("question", "scoped"),
+    [
+        ("who won season 2", True),
+        ("Who won the 2nd season?", True),
+        ("Who was the 1st player to die in season 2?", True),
+        ("who won season 2 of The Quiz", False),
+        ("Who won the 2nd season of The Quiz?", False),
+    ],
+)
 def test_pipeline_scopes_only_main_series_questions(question: str, scoped: bool) -> None:
     """The pipeline adds season pages and the note only for the main series."""
     store, llm = MagicMock(), MagicMock()

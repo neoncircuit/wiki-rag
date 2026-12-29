@@ -12,7 +12,7 @@
 
 Each entry maps to a folder in `tasks/active/`.
 
-- [ ] Independently review sprint-003 (`active/review-sprint-003/`)
+- [x] Independently review sprint-003 (`active/review-sprint-003/`)
 - [ ] Give the judge full passages (`active/judge-full-context/`)
 - [ ] Add fresh held-back questions (`active/fresh-holdout/`)
 - [ ] Fix wrong story answers (`active/fix-story-answers/`)
@@ -34,7 +34,6 @@ New questions are written before the fixes, so the fixes cannot influence them.
 
 Rules that apply to every task in this sprint.
 
-- This scope is a draft until the user approves it. Start no task before then.
 - Held-back questions are never used for tuning.
 - Paired specific recall stays at 1.000 and vague recall does not fall below 0.933.
 - Results are compared over at least three runs.
@@ -54,7 +53,8 @@ Anything preventing progress. Add an entry the moment a task is blocked.
 
 Mid-sprint calls worth remembering. One line each.
 
-- 2026-12-29: Draft scope written from the backlog. Awaiting user approval.
+- 2026-12-29: User approved the sprint-004 scope as drafted.
+- 2026-12-29: The blocking "2nd season" bug from the sprint-003 review was fixed first, at the user's request.
 
 ## Agent Instructions
 

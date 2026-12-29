@@ -12,6 +12,13 @@ import re
 from typing import Any
 
 _ORDINAL_RE = re.compile(r"\b(\d+)(st|nd|rd|th)\b", re.IGNORECASE)
+# Beside a season, "2nd" can count seasons, players or rounds, so only an
+# ordinal that describes the event itself names an edition.
+_SEASON_RE = re.compile(r"\bseasons?\b|\bs\d{1,2}\b", re.IGNORECASE)
+_EVENT_ORDINAL_RE = re.compile(
+    rf"{_ORDINAL_RE.pattern}(?=\s+(?:squid\s+games?|games|editions?|competitions?|tournaments?|contests?)\b)",
+    re.IGNORECASE,
+)
 _YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
 _WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9'-]*")
 _AMBIGUOUS_YEAR_PHRASES = (
@@ -38,14 +45,18 @@ EDITION_EVIDENCE_NOTE = (
 def named_editions(question: str) -> list[str]:
     """Return ordinal edition tokens named in the question.
 
+    When the question also mentions a season, an ordinal counts only if it
+    describes the event, so "2nd season" is not read as the 2nd edition.
+
     Args:
         question: User question.
 
     Returns:
         Unique ordinals such as ``33rd`` and ``37th``, in question order.
     """
+    pattern = _EVENT_ORDINAL_RE if _SEASON_RE.search(question) else _ORDINAL_RE
     found: list[str] = []
-    for match in _ORDINAL_RE.finditer(question):
+    for match in pattern.finditer(question):
         token = f"{match.group(1)}{match.group(2).lower()}"
         if token not in found:
             found.append(token)

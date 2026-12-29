@@ -822,7 +822,7 @@ flowchart TD
 ```
 
 - A season number that does not exist uses the latest season's pages.
-- A question that names an edition is handled by edition scoping instead.
+- A question that names an edition is handled by edition scoping instead. When a question mentions a season, an ordinal names an edition only if it describes the event, as in "33rd Squid Game". In "2nd season" or "the 2nd player to die in season 1", the season is used.
 - `ends_before_winner` stops the winner of a competition being reported as the winner of an earlier season.
 
 ### Clarifying questions

@@ -14,6 +14,7 @@ Questions about what happens to characters in a season are answered correctly.
 - "Old man" should resolve to Oh Il-nam in season questions too.
 - Keep show-specific settings in per-wiki configuration, and do not configure answers.
 - Depends on `fresh-holdout`.
+- Found on 2026-12-29: "Who won season 3?" names Seong Gi-hun in most `mistral` runs. The winner is Kim Jun-hee's baby, and `37th Squid Game` was retrieved in the runs whose sources were checked.
 
 ## Acceptance Criteria
 
