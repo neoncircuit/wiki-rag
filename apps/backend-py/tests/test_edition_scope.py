@@ -70,6 +70,8 @@ class TestNamedEditions:
             "Who won the 2nd season?",
             "What happens in the 2nd and 3rd seasons?",
             "What were the 2nd season games?",
+            "Who won the 2nd Squid Game season?",
+            "Who was the 1st player to die in the 2nd Squid Game season?",
             "Who was the 2nd player to die in season 1?",
             "What was the 3rd game in S2?",
         ):
@@ -77,9 +79,21 @@ class TestNamedEditions:
             assert edition_retrieval_queries(question) == [], question
 
     def test_named_games_stay_editions_beside_a_season(self) -> None:
-        assert named_editions("Is the 37th Squid Game shown in season 2?") == ["37th"]
-        assert named_editions("Which season shows the 33rd games?") == ["33rd"]
-        assert named_editions("Who won the 33rd?") == ["33rd"]
+        for question, expected in (
+            ("Is the 37th Squid Game shown in season 2?", ["37th"]),
+            ("Which season shows the 33rd?", ["33rd"]),
+            ("Was the 3rd Squid Game before season 1?", ["3rd"]),
+            ("Which season is the 28th from?", ["28th"]),
+            ("Which season shows the 33rd and 37th games?", ["33rd", "37th"]),
+            ("How did the 33rd differ from the 37th Squid Game in season 2?", ["33rd", "37th"]),
+            ("Who won the 33rd Squid Game season?", ["33rd"]),
+            ("Who won the 33rd season?", ["33rd"]),
+            ("How does season 2 differ from the 33rd?", ["33rd"]),
+            ("Which was better, the 33rd or 2nd season?", ["33rd"]),
+            ("What happened in the 33rd and 37th seasons?", ["33rd", "37th"]),
+            ("Is the 2nd season about the 37th Squid Game?", ["37th"]),
+        ):
+            assert named_editions(question) == expected, question
 
     def test_comparison_queries_include_both_named_editions(self) -> None:
         queries = edition_retrieval_queries("How did the 33rd Squid Game differ from the 37th Squid Game?")

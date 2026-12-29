@@ -11,12 +11,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from src.pipeline.season_catalog import named_seasons, season_ordinals
+
 _ORDINAL_RE = re.compile(r"\b(\d+)(st|nd|rd|th)\b", re.IGNORECASE)
-# Beside a season, "2nd" can count seasons, players or rounds, so only an
-# ordinal that describes the event itself names an edition.
-_SEASON_RE = re.compile(r"\bseasons?\b|\bs\d{1,2}\b", re.IGNORECASE)
 _EVENT_ORDINAL_RE = re.compile(
-    rf"{_ORDINAL_RE.pattern}(?=\s+(?:squid\s+games?|games|editions?|competitions?|tournaments?|contests?)\b)",
+    rf"{_ORDINAL_RE.pattern}\s+(?:squid\s+games?|games|editions?|competitions?|tournaments?|contests?)\b",
     re.IGNORECASE,
 )
 _YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
@@ -45,8 +44,9 @@ EDITION_EVIDENCE_NOTE = (
 def named_editions(question: str) -> list[str]:
     """Return ordinal edition tokens named in the question.
 
-    When the question also mentions a season, an ordinal counts only if it
-    describes the event, so "2nd season" is not read as the 2nd edition.
+    An ordinal that counts seasons, as in "2nd season", is never an edition.
+    When a season is named, a one-digit ordinal may count players or rounds,
+    so it is used only if some ordinal describes the event itself.
 
     Args:
         question: User question.
@@ -54,9 +54,13 @@ def named_editions(question: str) -> list[str]:
     Returns:
         Unique ordinals such as ``33rd`` and ``37th``, in question order.
     """
-    pattern = _EVENT_ORDINAL_RE if _SEASON_RE.search(question) else _ORDINAL_RE
+    counted = season_ordinals(question)
+    names_event = any(match.start() not in counted for match in _EVENT_ORDINAL_RE.finditer(question))
+    skip_small = bool(named_seasons(question, latest=1)) and not names_event
     found: list[str] = []
-    for match in pattern.finditer(question):
+    for match in _ORDINAL_RE.finditer(question):
+        if match.start() in counted or (skip_small and len(match.group(1)) == 1):
+            continue
         token = f"{match.group(1)}{match.group(2).lower()}"
         if token not in found:
             found.append(token)

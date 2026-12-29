@@ -34,11 +34,14 @@ finding 1 and both spin-off cases in finding 3 live (three of three runs each), 
 and 10 at code level. Saved answers confirm findings 2 and 6, one missed number in finding 9, and
 examples in finding 5. The corrected score table was not rechecked. No verdict was changed.
 
-### Finding 1 fixed on 2026-12-29
+### Finding 1 fixed on 2026-12-30
 
-Beside a season, `named_editions` now accepts an ordinal only if it describes the event, as in "33rd
-Squid Game". New tests in `test_edition_scope.py` and `test_season_scope.py` failed before the fix. The
-fix has not been independently reviewed.
+An ordinal that counts seasons is no longer read as an edition. Beside a named season, 1st to 9th are
+editions only if some ordinal describes the event, as in "33rd Squid Game". Larger ordinals are always
+editions. The first version (`87d9d0d`) broke other questions; the correction passed an independent
+review by a separate AI agent. See `fix-review.md`.
+
+The table was measured on `87d9d0d`. The correction reads these two questions the same way.
 
 | Question, `mistral`, ten runs | Before | After |
 | --- | --- | --- |
