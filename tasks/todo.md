@@ -255,7 +255,8 @@ Work deferred until a later sprint. Do not pull these items while a sprint is AC
 - [ ] Review template defaults to `PASS`; use a default that cannot be mistaken for approval, and check the hook that reads it
 - [ ] Multi-turn conversation memory for follow-up questions
 - [ ] Spoiler protection for newcomers
-- [ ] Independent review of the five sprint-003 tasks, which were merged without one
-- [ ] Give the evaluation judge full passages; it currently sees 200-character previews, so `analyze-quality` faithfulness is unreliable
-- [ ] Season plot and character questions: "Who dies in season 3?", "Is the old man in season 2?", "Is the main guy still alive after season 3?"
-- [ ] Apply season scoping, clarifying questions and term explanations to the retrieval agent
+- [ ] Ordinals beside a season: "the first, the second and the third season" and "the first, second, or third season" can wrongly say season 1 has no winner; "the 3rd, held before season 1" loses the edition; "10th player to die in season 1" is read as an edition (see `fix-review.md` in `review-sprint-003`)
+- [ ] Independent review of the five sprint-003 tasks, which were merged without one (planned in sprint-004)
+- [ ] Give the evaluation judge full passages; it currently sees 200-character previews, so `analyze-quality` faithfulness is unreliable (planned in sprint-004)
+- [ ] Season plot and character questions: "Who dies in season 3?", "Is the old man in season 2?", "Is the main guy still alive after season 3?" (planned in sprint-004)
+- [ ] Apply season scoping, clarifying questions and term explanations to the retrieval agent (planned in sprint-004)

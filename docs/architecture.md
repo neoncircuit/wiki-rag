@@ -822,7 +822,9 @@ flowchart TD
 ```
 
 - A season number that does not exist uses the latest season's pages.
-- A question that names an edition is handled by edition scoping instead.
+- A question that names an edition is handled by edition scoping instead. An ordinal that counts seasons, such as "2nd season", "1st and 2nd seasons" or "2nd Squid Game season", is not an edition. Only the first to ninth are read this way, so "33rd season" still means the 33rd edition. Before the singular "season", a comma joins ordinals only in a list that ends in "and", as in "1st, 2nd and 3rd season". "Which came first, the second season or the third season?" therefore names seasons 2 and 3.
+- When a question names a season, an ordinal from 1st to 9th is used as an edition only if some ordinal in the question is followed by an event word, as in "33rd Squid Game". In "the 2nd player to die in season 1", the season is used. Larger ordinals are always editions, so "How does season 2 differ from the 33rd?" uses edition scoping.
+- How ordinals are read does not depend on the `series` section, so these two rules apply to every wiki.
 - `ends_before_winner` stops the winner of a competition being reported as the winner of an earlier season.
 
 ### Clarifying questions

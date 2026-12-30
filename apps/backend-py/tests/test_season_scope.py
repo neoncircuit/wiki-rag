@@ -58,6 +58,35 @@ def _titles(chunks: list[dict[str, Any]]) -> list[str]:
         ("the final season", [3]),
         ("seasons 1 and 2", [1, 2]),
         ("compare the second season with season 1", [2, 1]),
+        ("the 2nd and 3rd seasons", [2, 3]),
+        ("the 1st and 2nd season", [1, 2]),
+        ("the first, second, and third seasons", [1, 2, 3]),
+        ("who won the 2nd squid game season", [2]),
+        ("the 1st and 2nd Squid Game seasons", [1, 2]),
+        ("the 1st or the 2nd season", [1, 2]),
+        ("the 1st & 2nd season", [1, 2]),
+        ("the 1st, 2nd seasons", [1, 2]),
+        ("what came first, the second season or the third season", [2, 3]),
+        ("what came first, the second or third season", [2, 3]),
+        ("what came first, the second or third seasons", [2, 3]),
+        ("who died first, second season", [2]),
+        ("the 1st, 2nd and 3rd season", [1, 2, 3]),
+        ("the first, second, and third season", [1, 2, 3]),
+        ("the 1st, 2nd & 3rd Squid Game season", [1, 2, 3]),
+        ("the 1st, 2nd, and the 3rd season", [1, 2, 3]),
+        ("the first, second and the third season", [1, 2, 3]),
+        ("what came first, the second and third season", [2, 3]),
+        ("what came first, the second and the third season", [2, 3]),
+        ("which came first, second or third season", [2, 3]),
+        ("who won the 2nd squid games season", [2]),
+        ("the 1st and 2nd Squid Games seasons", [1, 2]),
+        ("the second TV show season", [2]),
+        ("the second series season", [2]),
+        ("the 33rd season", []),
+        ("what was the 2nd game season #1", []),
+        ("what was the 2nd game season 1", [1]),
+        ("the 2nd game of season 1", [1]),
+        ("which season shows the 33rd", []),
         ("who won in 2020", []),
         ("who is player 2", []),
         ("the first game", []),
@@ -110,7 +139,18 @@ def test_prefer_season_chunks_puts_openings_first() -> None:
     assert _titles(result) == ["Season 1", "Event A", "X"]
 
 
-@pytest.mark.parametrize(("question", "scoped"), [("who won season 2", True), ("who won season 2 of The Quiz", False)])
+@pytest.mark.parametrize(
+    ("question", "scoped"),
+    [
+        ("who won season 2", True),
+        ("Who won the 2nd season?", True),
+        ("Who was the 1st player to die in season 2?", True),
+        ("Who won the 2nd Squid Game season?", True),
+        ("What happens in the 1st and 2nd seasons?", True),
+        ("who won season 2 of The Quiz", False),
+        ("Who won the 2nd season of The Quiz?", False),
+    ],
+)
 def test_pipeline_scopes_only_main_series_questions(question: str, scoped: bool) -> None:
     """The pipeline adds season pages and the note only for the main series."""
     store, llm = MagicMock(), MagicMock()

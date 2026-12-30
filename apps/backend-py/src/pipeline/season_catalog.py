@@ -25,7 +25,22 @@ _ORDINALS = {
 }
 _NUMBER = rf"(?:\d{{1,2}}|{'|'.join(_CARDINALS)})"
 _AFTER_RE = re.compile(rf"\bseasons?\s+({_NUMBER}(?:\s*(?:,|and|&)\s*{_NUMBER})*)\b", re.IGNORECASE)
-_BEFORE_RE = re.compile(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)|({'|'.join(_ORDINALS)}))\s+season\b", re.IGNORECASE)
+# One digit only: a larger ordinal, as in "33rd season", usually means the event.
+_ORDINAL = rf"(?:\d(?:st|nd|rd|th)|{'|'.join(_ORDINALS)})"
+_AND = r"(?:\s*,)?\s*(?:and|or|&)\s*(?:the\s+)?"
+_TITLE = r"(?:\w+\s+)?(?:games?|show|series)"
+# "Which came first, the second season or the third season?" names two seasons,
+# so before "season" a comma joins ordinals only in a list that ends in "and".
+_ORDINAL_LISTS = (
+    (rf"{_ORDINAL}(?:{_AND}{_ORDINAL}){{0,8}}", "season"),
+    (rf"{_ORDINAL}(?:\s*,\s*{_ORDINAL}){{1,8}}(?:\s*,)?\s*(?:and|&)\s*(?:the\s+)?{_ORDINAL}", "season"),
+    (rf"{_ORDINAL}(?:(?:{_AND}|\s*,\s*){_ORDINAL}){{0,8}}", "seasons"),
+)
+# "2nd Squid Game season" counts a season, but "2nd game season 1" does not.
+_SEASON_ORDINAL_RES = tuple(
+    re.compile(rf"\b({ordinals})\s+(?:{word}|{_TITLE}\s+{word}\b(?!\s+#?{_NUMBER}\b))\b", re.IGNORECASE)
+    for ordinals, word in _ORDINAL_LISTS
+)
 _SHORT_RE = re.compile(r"\bs(\d{1,2})\b", re.IGNORECASE)
 _LAST_RE = re.compile(r"\b(?:last|final|latest|newest)\s+season\b", re.IGNORECASE)
 
@@ -130,6 +145,24 @@ class SeasonCatalog:
         return [self.seasons[number] for number in dict.fromkeys(numbers)]
 
 
+def season_ordinals(question: str) -> dict[int, int]:
+    """Return the ordinals that count seasons, as in "2nd and 3rd seasons".
+
+    Args:
+        question: User question.
+
+    Returns:
+        Season number for the start position of each ordinal.
+    """
+    found: dict[int, int] = {}
+    for pattern in _SEASON_ORDINAL_RES:
+        for match in pattern.finditer(question):
+            for token in re.finditer(_ORDINAL, match.group(1), re.IGNORECASE):
+                value = token.group(0).lower()
+                found[match.start(1) + token.start()] = _ORDINALS.get(value) or int(value[:-2])
+    return found
+
+
 def named_seasons(question: str, latest: int) -> list[int]:
     """Return season numbers named in a question.
 
@@ -145,8 +178,7 @@ def named_seasons(question: str, latest: int) -> list[int]:
         for token in re.finditer(_NUMBER, match.group(1), re.IGNORECASE):
             value = token.group(0).lower()
             found.append((match.start(1) + token.start(), _CARDINALS.get(value) or int(value)))
-    for match in _BEFORE_RE.finditer(question):
-        found.append((match.start(), int(match.group(1)) if match.group(1) else _ORDINALS[match.group(2).lower()]))
+    found.extend(season_ordinals(question).items())
     found.extend((match.start(), int(match.group(1))) for match in _SHORT_RE.finditer(question))
     found.extend((match.start(), latest) for match in _LAST_RE.finditer(question))
     return list(dict.fromkeys(number for _, number in sorted(found)))
