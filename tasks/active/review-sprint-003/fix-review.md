@@ -47,11 +47,23 @@ The same reviewer checked the correction twice, using `origin/master` as the bas
 1. **`CHANGES REQUESTED`:** findings 1 to 5 were fixed, but "33rd season" was read as season 33 and fell back to season 3. Joined "Squid Game seasons" lost the first season, and long lists of ordinals were slow to match.
 2. **`PASS`:** those points are fixed. The reviewer compared 64 phrasings with `origin/master`, plus 28 new ones, and ran 5 questions live, three runs on each side. 14 of 16 deliberate breaks to the code were caught by the tests. One suggested test was added afterwards; the code was not changed.
 
-Two unusual wordings are still worse than on `origin/master`:
+After the second recheck, Cursor Bugbot reported two more points on `c93cb7d`: "What came first, the
+second season or the third season?" was read as seasons 1, 2 and 3, and "2nd Squid Games season" was
+still read as an edition. Fixing them took three more rounds.
 
-| Severity | Input | `origin/master` | Now |
+3. **`CHANGES REQUESTED`:** both points were fixed, but "1st, 2nd and 3rd season" lost season 1.
+4. **`CHANGES REQUESTED`:** "1st, 2nd, and the 3rd season" still lost season 1.
+5. **`PASS`:** that wording is fixed. For this round the user accepted the list wordings below as known gaps, and only an ordinary single-season question, a repeated fault or a false claim could block. The reviewer agreed with that bar. It compared 289 phrasings with `origin/master`, and the tests caught all 19 deliberate breaks to the code.
+
+## Known gaps
+
+| Input | `origin/master` | Now | Effect |
 | --- | --- | --- | --- |
-| Warning | "What do we know about the 3rd, held before season 1?" | Describes the 3rd games, three of three runs | Describes the 33rd games, three of three runs |
-| Warning | "Who won first, third season?" | Season 3; correct in one of three runs | Seasons 1 and 3; correct in none of three runs |
+| "the first, the second and the third season" | Season 3 | Seasons 2 and 3 | Can wrongly say season 1 has no winner. Not run live |
+| "the first, second, or third season" | Season 3 | Seasons 2 and 3 | Same risk. Not run live |
+| "Who died first, second and third season?" | Season 3 | Seasons 1, 2 and 3 | Neither version answered it |
+| "the 3rd, held before season 1" | 3rd edition | Season 1 | Worse: right in three of three runs before, wrong in three of three now |
+| "the 10th player to die in season 1" | 10th edition | 10th edition | Unchanged; the original fault remains for 10 and above |
 
-"Who was the 10th player to die in season 1?" is still read as an edition, as on `origin/master`.
+"When did the 2nd season come out?" was right in 21 of 23 runs, against 23 of 23 on `origin/master`.
+The reviewer considered this too small to call a regression.

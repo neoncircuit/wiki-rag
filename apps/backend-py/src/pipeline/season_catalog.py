@@ -27,11 +27,19 @@ _NUMBER = rf"(?:\d{{1,2}}|{'|'.join(_CARDINALS)})"
 _AFTER_RE = re.compile(rf"\bseasons?\s+({_NUMBER}(?:\s*(?:,|and|&)\s*{_NUMBER})*)\b", re.IGNORECASE)
 # One digit only: a larger ordinal, as in "33rd season", usually means the event.
 _ORDINAL = rf"(?:\d(?:st|nd|rd|th)|{'|'.join(_ORDINALS)})"
-_ORDINAL_LIST = rf"{_ORDINAL}(?:\s*(?:,|and|or|&)\s*(?:(?:and|or)\s+)?(?:the\s+)?{_ORDINAL}){{0,8}}"
-_BEFORE_RE = re.compile(rf"\b({_ORDINAL_LIST})\s+seasons?\b", re.IGNORECASE)
-# "2nd Squid Game season", but not "2nd game season 1".
-_TITLED_RE = re.compile(
-    rf"\b({_ORDINAL_LIST})\s+(?:\w+\s+)?(?:game|show|series)\s+seasons?\b(?!\s+#?{_NUMBER}\b)", re.IGNORECASE
+_AND = r"(?:\s*,)?\s*(?:and|or|&)\s*(?:the\s+)?"
+_TITLE = r"(?:\w+\s+)?(?:games?|show|series)"
+# "Which came first, the second season or the third season?" names two seasons,
+# so before "season" a comma joins ordinals only in a list that ends in "and".
+_ORDINAL_LISTS = (
+    (rf"{_ORDINAL}(?:{_AND}{_ORDINAL}){{0,8}}", "season"),
+    (rf"{_ORDINAL}(?:\s*,\s*{_ORDINAL}){{1,8}}(?:\s*,)?\s*(?:and|&)\s*(?:the\s+)?{_ORDINAL}", "season"),
+    (rf"{_ORDINAL}(?:(?:{_AND}|\s*,\s*){_ORDINAL}){{0,8}}", "seasons"),
+)
+# "2nd Squid Game season" counts a season, but "2nd game season 1" does not.
+_SEASON_ORDINAL_RES = tuple(
+    re.compile(rf"\b({ordinals})\s+(?:{word}|{_TITLE}\s+{word}\b(?!\s+#?{_NUMBER}\b))\b", re.IGNORECASE)
+    for ordinals, word in _ORDINAL_LISTS
 )
 _SHORT_RE = re.compile(r"\bs(\d{1,2})\b", re.IGNORECASE)
 _LAST_RE = re.compile(r"\b(?:last|final|latest|newest)\s+season\b", re.IGNORECASE)
@@ -147,7 +155,7 @@ def season_ordinals(question: str) -> dict[int, int]:
         Season number for the start position of each ordinal.
     """
     found: dict[int, int] = {}
-    for pattern in (_BEFORE_RE, _TITLED_RE):
+    for pattern in _SEASON_ORDINAL_RES:
         for match in pattern.finditer(question):
             for token in re.finditer(_ORDINAL, match.group(1), re.IGNORECASE):
                 value = token.group(0).lower()
